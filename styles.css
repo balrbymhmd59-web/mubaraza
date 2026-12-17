@@ -1,0 +1,593 @@
+/* ==========================================================================
+   styles.css — شكل اللعبة
+   --------------------------------------------------------------------------
+   نفس لغة تصميم تطبيق «دردشة»: دارك، أركان دائرية، خط Cairo، موبايل أولًا.
+   كل المقاسات بالـ rem/px وبتتظبط من :root عشان تعدّل بسهولة.
+   ========================================================================== */
+
+:root {
+  /* ألوان دردشة */
+  --bg: #1e1f22;
+  --panel: #2b2d31;
+  --panel-2: #313338;
+  --panel-3: #383a40;
+  --rail: #1a1b1e;
+  --line: #1f2023;
+  --ink: #f2f3f5;
+  --muted: #949ba4;
+  --accent: #5865f2;
+  --accent-soft: #4752c4;
+  --green: #23a55a;
+  --red: #da373c;
+
+  /* ألوان خاصة باللعبة */
+  --gold: #e3b341;
+  --card-line: #43464d;
+  --spell-a: #2f3560;
+  --spell-b: #242842;
+  --spell-line: #5b6ad0;
+
+  --radius: 10px;
+  --font: "Cairo", "Segoe UI", Tahoma, system-ui, "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+}
+
+body {
+  display: flex;
+  justify-content: center;
+  overflow: hidden;
+  /* خلفية خفيفة بتدي إحساس الملعب */
+  background-image:
+    radial-gradient(1200px 600px at 50% -10%, rgba(88, 101, 242, 0.18), transparent 60%),
+    radial-gradient(900px 500px at 50% 110%, rgba(35, 165, 90, 0.10), transparent 60%);
+}
+
+/* ------------------------------- الهيكل ---------------------------------- */
+
+#app {
+  width: 100%;
+  max-width: 540px;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 6px;
+}
+
+.brand {
+  font-weight: 700;
+  font-size: 1rem;
+  letter-spacing: 0.2px;
+  flex: 1;
+}
+
+.brand small {
+  display: block;
+  font-weight: 400;
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.icon-btn {
+  background: var(--panel-2);
+  border: 1px solid var(--card-line);
+  color: var(--ink);
+  border-radius: 8px;
+  min-width: 34px;
+  height: 34px;
+  font-size: 0.9rem;
+  font-family: var(--font);
+  padding: 0 10px;
+  cursor: pointer;
+}
+
+.icon-btn:active { background: var(--panel-3); }
+
+/* ------------------------------- الملعب ---------------------------------- */
+
+.board {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 10px;
+  overflow: hidden;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.side.opp { justify-content: flex-start; }
+.side.me { justify-content: flex-end; }
+
+/* شريط اللاعب: الاسم + نقاط الحياة + عدد الأوراق */
+.player-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.player-row .pname {
+  flex: 0 0 auto;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.lp-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lp-bar {
+  flex: 1;
+  height: 8px;
+  background: var(--rail);
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
+.lp-bar > i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--green), #3ba55d);
+  transition: width 0.45s ease;
+}
+
+.lp-bar.low > i { background: linear-gradient(90deg, #f0b232, var(--red)); }
+
+.lp-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 0.8rem;
+  min-width: 44px;
+  text-align: center;
+  background: var(--panel-2);
+  border: 1px solid var(--card-line);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
+.pile {
+  background: var(--panel-2);
+  border: 1px solid var(--card-line);
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+/* صفوف المخلوقات */
+.field {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  min-height: clamp(104px, 19vh, 190px);
+}
+
+.slot {
+  border: 1px dashed #3a3d44;
+  border-radius: var(--radius);
+  min-height: clamp(104px, 19vh, 190px);
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+  position: relative;
+}
+
+.slot.empty::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.015), transparent);
+}
+
+/* خط الفصل بين الملعبين */
+.midline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.68rem;
+  padding: 2px 0;
+}
+
+.midline::before,
+.midline::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #3a3d44, transparent);
+}
+
+.ticker {
+  max-width: 78%;
+  text-align: center;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.turn-pill {
+  background: var(--accent);
+  color: #fff;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.turn-pill.opp { background: var(--red); }
+
+/* ------------------------------- الأوراق --------------------------------- */
+
+.card {
+  position: relative;
+  flex: 1;
+  border-radius: var(--radius);
+  border: 1px solid var(--card-line);
+  background: linear-gradient(165deg, var(--panel-3), var(--panel));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 4px 3px 3px;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  animation: card-in 0.22s ease both;
+}
+
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  to   { opacity: 1; transform: none; }
+}
+
+.card.spell {
+  background: linear-gradient(165deg, var(--spell-a), var(--spell-b));
+  border-color: var(--spell-line);
+}
+
+.card .art { font-size: 1.5rem; line-height: 1.1; }
+
+.card .cname {
+  font-size: 0.6rem;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.15;
+  margin-top: 1px;
+  max-width: 100%;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.card .stats {
+  position: absolute;
+  bottom: 2px;
+  inset-inline: 3px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.62rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.card .atk { color: #f0883e; }
+.card .def { color: #58a6ff; }
+
+.card .stars {
+  font-size: 0.5rem;
+  color: var(--gold);
+  letter-spacing: -1px;
+  line-height: 1;
+}
+
+.card.defence {
+  background: linear-gradient(165deg, #2c3340, #242932);
+  border-color: #4a5a70;
+}
+
+.card.defence .badge {
+  position: absolute;
+  top: 2px;
+  inset-inline-start: 2px;
+  font-size: 0.6rem;
+}
+
+.card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(88, 101, 242, 0.6), 0 6px 16px rgba(0, 0, 0, 0.45);
+  transform: translateY(-3px);
+}
+
+.card.targetable {
+  border-color: var(--red);
+  box-shadow: 0 0 0 2px rgba(218, 55, 60, 0.55);
+  animation: pulse-target 1.1s ease-in-out infinite;
+}
+
+@keyframes pulse-target {
+  50% { box-shadow: 0 0 0 5px rgba(218, 55, 60, 0.18); }
+}
+
+.card.used { opacity: 0.45; }
+
+.card.attack-anim { animation: attack 0.34s ease; }
+
+@keyframes attack {
+  40% { transform: translateY(-10px) scale(1.05); }
+}
+
+.card.dying { animation: dying 0.32s ease forwards; }
+
+@keyframes dying {
+  to { opacity: 0; transform: scale(0.7) rotate(8deg); filter: blur(2px); }
+}
+
+/* أرقام الضرر الطايرة */
+.floater {
+  position: absolute;
+  font-weight: 800;
+  font-size: 1rem;
+  color: #ff6b6b;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  animation: float-up 1s ease forwards;
+  z-index: 5;
+}
+
+.floater.heal { color: #7ee787; }
+
+@keyframes float-up {
+  0% { opacity: 0; transform: translateY(6px) scale(0.8); }
+  25% { opacity: 1; transform: translateY(-6px) scale(1.1); }
+  100% { opacity: 0; transform: translateY(-34px) scale(1); }
+}
+
+/* -------------------------------- اليد ---------------------------------- */
+
+.handbar {
+  padding: 6px 10px 0;
+}
+
+.hand {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 2px 8px;
+  scrollbar-width: none;
+  min-height: 122px;
+  align-items: flex-end;
+}
+
+.hand::-webkit-scrollbar { display: none; }
+
+.hand .card {
+  flex: 0 0 82px;
+  width: 82px;
+  height: 116px;
+  padding: 5px 4px 4px;
+}
+
+.hand .card .art { font-size: 1.7rem; }
+.hand .card .cname { font-size: 0.63rem; }
+.hand .card.playable { border-color: #4f7d5f; }
+.hand .card:active { transform: scale(0.97); }
+
+/* ---------------------------- شريط الأوامر ------------------------------- */
+
+.actionbar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 10px 10px;
+  min-height: 52px;
+  flex-wrap: wrap;
+}
+
+.btn {
+  font-family: var(--font);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--panel-3);
+  border: 1px solid var(--card-line);
+  border-radius: 8px;
+  padding: 9px 12px;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+  flex: 1;
+}
+
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: 0.4; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); }
+.btn.primary:active { background: var(--accent-soft); }
+.btn.danger { background: var(--red); border-color: var(--red); }
+.btn.ghost { background: transparent; }
+
+.hint {
+  font-size: 0.72rem;
+  color: var(--muted);
+  flex: 1 0 100%;
+  text-align: center;
+}
+
+/* -------------------------------- السجل ---------------------------------- */
+
+.log-sheet {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  max-height: 55%;
+  background: var(--panel);
+  border-top: 1px solid var(--card-line);
+  border-radius: 14px 14px 0 0;
+  padding: 10px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transform: translateY(102%);
+  transition: transform 0.22s ease;
+  z-index: 20;
+}
+
+.log-sheet.open { transform: none; }
+
+.log-sheet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+#logList {
+  overflow-y: auto;
+  font-size: 0.76rem;
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#logList li { padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
+#logList li.me { color: #9fd6b0; }
+#logList li.opp { color: #f0a3a5; }
+
+/* ------------------------------ النوافذ --------------------------------- */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.62);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  z-index: 30;
+}
+
+.overlay.show { display: flex; }
+
+.dialog {
+  width: 100%;
+  max-width: 420px;
+  max-height: 88%;
+  overflow-y: auto;
+  background: var(--panel-2);
+  border: 1px solid var(--card-line);
+  border-radius: 14px;
+  padding: 18px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+}
+
+.dialog h2 {
+  margin: 0 0 4px;
+  font-size: 1.1rem;
+}
+
+.dialog p,
+.dialog li {
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.7;
+}
+
+.dialog ul { padding-inline-start: 18px; margin: 8px 0; }
+
+.dialog .actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.toast {
+  position: absolute;
+  inset-inline: 0;
+  top: 64px;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: 80%;
+  background: rgba(43, 45, 49, 0.96);
+  border: 1px solid var(--card-line);
+  color: var(--ink);
+  font-size: 0.78rem;
+  padding: 7px 14px;
+  border-radius: 999px;
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: none;
+  z-index: 25;
+}
+
+.toast.show { opacity: 1; transform: none; }
+
+/* شاشات أعرض شوية (تابلت/كمبيوتر) */
+@media (min-width: 560px) {
+  .board { padding: 4px 16px; }
+  .field { min-height: 118px; }
+  .slot { min-height: 118px; }
+  .hand .card { flex-basis: 92px; width: 92px; height: 128px; }
+  .card .art { font-size: 1.7rem; }
+  .hand .card .art { font-size: 1.9rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* طبقة الأرقام الطايرة (فوق كل حاجة، من غير ما تاخد كليكات) */
+.fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 15;
+}
+
+/* زر إنهاء الدور في خط المنتصف */
+.end-btn {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  font-size: 0.72rem;
+  min-height: 30px;
+}

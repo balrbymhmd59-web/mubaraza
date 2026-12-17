@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#1e1f22"/>
+  <rect x="14" y="10" width="30" height="44" rx="5" fill="#313338" stroke="#43464d" transform="rotate(-8 29 32)"/>
+  <rect x="20" y="8" width="30" height="44" rx="5" fill="#383a40" stroke="#5865f2" stroke-width="2" transform="rotate(6 35 30)"/>
+  <text x="35" y="38" font-size="20" text-anchor="middle" transform="rotate(6 35 30)">⚔️</text>
+</svg>

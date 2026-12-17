@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>مبارزة الأوراق</title>
+  <meta name="theme-color" content="#1e1f22">
+  <meta name="description" content="لعبة أوراق قتالية بينك وبين الكمبيوتر: مخلوقات وتعاويذ ونقاط حياة. تلعبها من الموبايل.">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+
+    <!-- الشريط العلوي -->
+    <header class="topbar">
+      <div class="brand">
+        مبارزة الأوراق
+        <small>لعبة ورق ضد الكمبيوتر</small>
+      </div>
+      <button class="icon-btn" id="rulesBtn" aria-label="قواعد اللعبة">؟</button>
+      <button class="icon-btn" id="logBtn" aria-label="سجل المبارزة">سجل</button>
+      <button class="icon-btn" id="restartBtn" aria-label="مبارزة جديدة">جديد</button>
+    </header>
+
+    <!-- الملعب -->
+    <main class="board">
+
+      <!-- جانب الكمبيوتر -->
+      <section class="side opp">
+        <div class="player-row" id="oppRow">
+          <span class="pname">الكمبيوتر</span>
+          <span class="lp-wrap">
+            <span class="lp-bar"><i></i></span>
+            <span class="lp-value">4000</span>
+          </span>
+          <span class="pile pile-hand">🖐️ 0</span>
+          <span class="pile pile-deck">🂠 0</span>
+        </div>
+        <div class="field" id="oppField"></div>
+      </section>
+
+      <!-- خط المنتصف: الدور + آخر حدث + زر إنهاء الدور -->
+      <div class="midline">
+        <span class="turn-pill" id="turnPill">دورك</span>
+        <span class="ticker" id="ticker"></span>
+        <button class="btn end-btn" id="endTurnBtn">إنهاء الدور</button>
+      </div>
+
+      <!-- جانبي -->
+      <section class="side me">
+        <div class="field" id="myField"></div>
+        <div class="player-row" id="myRow">
+          <span class="pname">أنت</span>
+          <span class="lp-wrap">
+            <span class="lp-bar"><i></i></span>
+            <span class="lp-value">4000</span>
+          </span>
+          <span class="pile pile-hand">🖐️ 0</span>
+          <span class="pile pile-deck">🂠 0</span>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- اليد -->
+    <section class="handbar">
+      <div class="hand" id="hand"></div>
+    </section>
+
+    <!-- أزرار الحركة -->
+    <div class="actionbar" id="actions"></div>
+
+    <!-- طبقات مساعدة -->
+    <div class="fx" id="fx" aria-hidden="true"></div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div class="overlay" id="overlay"></div>
+
+    <!-- سجل المبارزة -->
+    <div class="log-sheet" id="logSheet">
+      <header>
+        <span>سجل المبارزة</span>
+        <button class="icon-btn" id="logClose" aria-label="إغلاق السجل">×</button>
+      </header>
+      <ul id="logList"></ul>
+    </div>
+
+  </div>
+
+  <!-- الترتيب مهم: البيانات، بعدها عقل الخصم، بعدها المحرّك والواجهة -->
+  <script src="cards.js"></script>
+  <script src="ai.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
