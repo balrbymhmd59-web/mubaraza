@@ -7,17 +7,23 @@
    المحرّك بيشتغل على "جانبين": 'me' (اللاعب) و 'opp' (الكمبيوتر).
    كل دالة بتتحقق من صحة الحركة الأول، وبعدين تعدّل الحالة، وبعدين ترسم.
    الـ AI في ai.js بينادي على نفس الدوال دي، فمفيش قواعد خاصة بالكمبيوتر.
+
+   القدرات: كل قدرة ليها توقيت وبتتنفّذ في مكان واحد:
+     الاستدعاء → triggerSummon
+     الهجوم    → attack
+     التدمير   → destroyCreature
+     الدائم    → defenceValue / canAttack (بتتقرأ وقت الحاجة)
    ========================================================================== */
 
 const Engine = (function () {
   /* ------------------------------- الحالة ------------------------------- */
   const state = {
-    gen: 0,              // رقم المباراة (بيزيد مع كل «جديد») — بيمنع عقل الكمبيوتر القديم من اللعب
+    gen: 0,              // رقم المباراة (بيزيد مع كل «جديد»)
     turn: 'me',          // صاحب الدور الحالي
-    turnNumber: 1,       // رقم الدور (بيزيد مع كل دور لأي لاعب)
+    turnNumber: 1,       // رقم الدور
     over: false,
-    winner: null,        // 'me' أو 'opp'
-    busy: false,         // true وقت ما الكمبيوتر بيلعب (لمنع تدخل اللاعب)
+    winner: null,
+    busy: false,         // true وقت ما الكمبيوتر بيلعب
     players: {
       me:  { name: 'أنت',       lp: RULES.lifePoints, deck: [], hand: [], field: [] },
       opp: { name: 'الكمبيوتر', lp: RULES.lifePoints, deck: [], hand: [], field: [] }
@@ -38,7 +44,6 @@ const Engine = (function () {
 
   const other = (side) => (side === 'me' ? 'opp' : 'me');
 
-  /** خلط عشوائي حقيقي (Fisher-Yates). */
   function shuffle(list) {
     const arr = list.slice();
     for (let i = arr.length - 1; i > 0; i--) {
@@ -57,15 +62,20 @@ const Engine = (function () {
       name: def.name,
       type: def.type,
       art: def.art,
-      text: def.text,
+      text: def.text || (def.ability ? def.ability.text : ''),
       stars: def.stars || 0,
       atk: def.atk || 0,
       def: def.def || 0,
       spell: def.spell || null,
+      ability: def.ability || null,
       position: def.type === 'creature' ? 'attack' : null,
       hasAttacked: false,
-      summonedOnTurn: 0,        // الدور اللي اتستدعى فيه (مايهجمش نفس الدور)
-      changedPositionOnTurn: 0  // الدور اللي غيّر وضعه فيه
+      summonedOnTurn: 0,
+      changedPositionOnTurn: 0,
+      immune: false,        // من «درع الحجر»
+      extraAttacks: 0,      // من «سيف النور»
+      revived: false,       // استخدم قدرة الرجوع؟
+      killedBy: null
     };
   }
 
@@ -94,24 +104,28 @@ const Engine = (function () {
   const canCast = (side) =>
     !state.over && state.turn === side && !state.flags[side].cast;
 
-  /** هل المخلوق يقدر يهجم دلوقتي؟ */
-  function canAttack(side, card) {
-    return !state.over &&
-      state.turn === side &&
-      card.type === 'creature' &&
-      card.position === 'attack' &&
-      !card.hasAttacked &&
-      card.summonedOnTurn !== state.turnNumber &&
-      card.changedPositionOnTurn !== state.turnNumber;
+  /**
+   * القيمة اللي بيتصدّى بيها المخلوق.
+   * «دفاعه دايماً» بيخليه يستخدم أعلى قيمة عنده في أي وضع.
+   */
+  function defenceValue(card) {
+    if (card.ability && card.ability.kind === 'stalwart') return Math.max(card.atk, card.def);
+    return card.position === 'defence' ? card.def : card.atk;
   }
 
-  /** هل المخلوق يقدر يغيّر وضعه دلوقتي؟ (مرة واحدة في الدور) */
+  /** هل المخلوق يقدر يهجم دلوقتي؟ («يهجم فورًا» بتتخطى شرط دور الاستدعاء) */
+  function canAttack(side, card) {
+    if (state.over || state.turn !== side) return false;
+    if (card.type !== 'creature' || card.position !== 'attack') return false;
+    if (card.hasAttacked || card.changedPositionOnTurn === state.turnNumber) return false;
+    const rush = card.ability && card.ability.kind === 'rush';
+    if (!rush && card.summonedOnTurn === state.turnNumber) return false;
+    return true;
+  }
+
   function canChangePosition(side, card) {
-    return !state.over &&
-      state.turn === side &&
-      card.type === 'creature' &&
-      card.changedPositionOnTurn !== state.turnNumber &&
-      !card.hasAttacked;
+    return !state.over && state.turn === side && card.type === 'creature' &&
+      card.changedPositionOnTurn !== state.turnNumber && !card.hasAttacked;
   }
 
   /* --------------------------- نقاط الحياة ---------------------------- */
@@ -119,9 +133,7 @@ const Engine = (function () {
   function changeLP(side, amount) {
     const p = state.players[side];
     p.lp = Math.max(0, Math.min(RULES.lifePoints, p.lp + amount));
-    if (typeof UI !== 'undefined') {
-      UI.floatNumber(side, amount);
-    }
+    if (typeof UI !== 'undefined') UI.floatNumber(side, amount);
     if (p.lp <= 0) finish(other(side));
   }
 
@@ -140,16 +152,98 @@ const Engine = (function () {
     const drawn = [];
     for (let i = 0; i < (count || 1); i++) {
       if (p.deck.length === 0) {
-        // خلصت أوراقه = خسر
         addLog(`${who(side)}: مفيش أوراق للسحب.`, side);
         finish(other(side));
         return drawn;
       }
-      const card = p.deck.pop();
-      p.hand.push(card);
-      drawn.push(card);
+      drawn.push(p.deck.pop());
+      p.hand.push(drawn[drawn.length - 1]);
     }
     return drawn;
+  }
+
+  /* -------------------------- قدرات الاستدعاء -------------------------- */
+
+  function triggerSummon(side, card) {
+    const ab = card.ability;
+    if (!ab) return;
+    const p = state.players[side];
+
+    if (ab.kind === 'drawOnSummon') {
+      const drawn = draw(side, ab.value);
+      if (drawn.length) addLog(`${who(side)}: ${card.name} — سحب ${drawn.length} ورقة.`, side);
+    }
+
+    if (ab.kind === 'drawSpellOnSummon') {
+      const index = p.deck.findIndex((c) => c.type === 'spell');
+      if (index === -1) {
+        addLog(`${who(side)}: ${card.name} — مفيش تعاويذ باقية في المجموعة.`, side);
+      } else {
+        const spell = p.deck.splice(index, 1)[0];
+        p.hand.push(spell);
+        addLog(`${who(side)}: ${card.name} — سحب تعويذة «${spell.name}».`, side);
+      }
+    }
+
+    if (ab.kind === 'onSummonDamage') {
+      addLog(`${who(side)}: ${card.name} — ${ab.value} ضرر عند الاستدعاء.`, side);
+      changeLP(other(side), -ab.value);
+    }
+  }
+
+  /* -------------------------- قدرات التدمير --------------------------- */
+
+  /**
+   * شيل مخلوق من الملعب مع تشغيل قدرته.
+   * بترجّع: 'destroyed' | 'returned' | 'revived' | 'none'
+   * cause = {card: المهاجم, noRetaliate: true}
+   */
+  function destroyCreature(side, card, cause) {
+    cause = cause || {};
+    const p = state.players[side];
+    const index = p.field.indexOf(card);
+    if (index === -1) return 'none';
+    p.field.splice(index, 1);
+
+    const ab = card.ability;
+    if (!ab) return 'destroyed';
+
+    if (ab.kind === 'reviveOnce' && !card.revived) {
+      card.revived = true;
+      card.position = 'defence';
+      card.hasAttacked = true;
+      card.changedPositionOnTurn = state.turnNumber;
+      p.field.push(card);
+      addLog(`${who(side)}: ${card.name} يرجع للملعب في وضع الدفاع (قدرته).`, side);
+      return 'revived';
+    }
+
+    if (ab.kind === 'returnToHand') {
+      card.position = 'attack';
+      card.hasAttacked = false;
+      card.summonedOnTurn = 0;
+      p.hand.push(card);
+      addLog(`${who(side)}: ${card.name} يرجع لإيده بدل ما يتدمّر.`, side);
+      return 'returned';
+    }
+
+    if (ab.kind === 'retaliate' && cause.card && !cause.noRetaliate) {
+      addLog(`${who(side)}: ${card.name} يدمّر ${cause.card.name} قبل ما يتشال.`, side);
+      destroyCreature(other(side), cause.card, { noRetaliate: true });
+      return 'destroyed';
+    }
+
+    if (ab.kind === 'onDestroyDamage') {
+      addLog(`${who(side)}: ${card.name} — ${ab.value} ضرر وهو بيتدمّر.`, side);
+      changeLP(other(side), -ab.value);
+    }
+
+    if (ab.kind === 'onDestroyHeal') {
+      addLog(`${who(side)}: ${card.name} — استرجاع ${ab.value} نقطة حياة.`, side);
+      changeLP(side, ab.value);
+    }
+
+    return 'destroyed';
   }
 
   /* --------------------------- حركات اللعب ---------------------------- */
@@ -170,6 +264,7 @@ const Engine = (function () {
     state.flags[side].summoned = true;
 
     addLog(`${who(side)}: استدعاء ${card.name} — وضع ${card.position === 'attack' ? 'الهجوم' : 'الدفاع'}.`, side);
+    triggerSummon(side, card);
     if (typeof UI !== 'undefined') UI.render();
     return true;
   }
@@ -187,19 +282,18 @@ const Engine = (function () {
     const kind = card.spell.kind;
     const value = card.spell.value;
 
-    // التحقق من الهدف
-    if ((kind === 'buff_atk' || kind === 'buff_def') && (!target || p.field.indexOf(target) === -1)) return false;
+    if ((kind === 'extraAttack' || kind === 'immune') && (!target || p.field.indexOf(target) === -1)) return false;
     if (kind === 'destroy' && (!target || foe.field.indexOf(target) === -1)) return false;
 
-    // التنفيذ
     switch (kind) {
-      case 'buff_atk':
-        target.atk += value;
-        addLog(`${who(side)}: «${card.name}» على ${target.name} — الهجوم بقى ${target.atk}.`, side);
+      case 'extraAttack':
+        target.extraAttacks += value;
+        if (target.hasAttacked) target.hasAttacked = false;
+        addLog(`${who(side)}: «${card.name}» على ${target.name} — يهجم مرتين.`, side);
         break;
-      case 'buff_def':
-        target.def += value;
-        addLog(`${who(side)}: «${card.name}» على ${target.name} — الدفاع بقى ${target.def}.`, side);
+      case 'immune':
+        target.immune = true;
+        addLog(`${who(side)}: «${card.name}» على ${target.name} — ما يتدمّرش للآخر الدور.`, side);
         break;
       case 'damage':
         addLog(`${who(side)}: «${card.name}» — ${value} ضرر مباشر.`, side);
@@ -210,8 +304,12 @@ const Engine = (function () {
         changeLP(side, value);
         break;
       case 'destroy':
-        foe.field.splice(foe.field.indexOf(target), 1);
-        addLog(`${who(side)}: «${card.name}» يدمّر ${target.name}.`, side);
+        if (target.immune) {
+          addLog(`${who(side)}: «${card.name}» ما أثّرش — ${target.name} عليه درع.`, side);
+        } else {
+          addLog(`${who(side)}: «${card.name}» يدمّر ${target.name}.`, side);
+          destroyCreature(other(side), target, {});
+        }
         break;
       case 'draw': {
         const drawn = draw(side, value);
@@ -228,6 +326,15 @@ const Engine = (function () {
     return true;
   }
 
+  /** استهلاك هجوم إضافي لو المخلوق عليه «سيف النور». */
+  function consumeAttack(card) {
+    card.hasAttacked = true;
+    if (card.extraAttacks > 0) {
+      card.extraAttacks -= 1;
+      card.hasAttacked = false;
+    }
+  }
+
   /**
    * هجوم مخلوق.
    * target = null يعني هجوم مباشر (مسموح بس لو ملعب الخصم فاضي).
@@ -238,55 +345,62 @@ const Engine = (function () {
 
     const foeSide = other(side);
     const foe = state.players[foeSide];
-    const me = state.players[side];
 
-    attacker.hasAttacked = true;
+    if (!target && foe.field.length > 0) return false;
+    if (target && foe.field.indexOf(target) === -1) return false;
 
-    // ------------------------- هجوم مباشر -------------------------
+    consumeAttack(attacker);
+
+    // 1) قدرة «عند الهجوم»: ضرر مباشر قبل القتال
+    const ab = attacker.ability;
+    if (ab && ab.kind === 'onAttackDamage') {
+      addLog(`${who(side)}: ${attacker.name} — ${ab.value} ضرر مباشر قبل القتال.`, side);
+      changeLP(foeSide, -ab.value);
+      if (state.over) { if (typeof UI !== 'undefined') UI.render(); return true; }
+    }
+
+    // 2) هجوم مباشر على نقاط الحياة
     if (!target) {
-      if (foe.field.length > 0) {
-        attacker.hasAttacked = false;
-        return false;
-      }
       addLog(`${who(side)}: ${attacker.name} يهجم مباشرة — ${attacker.atk} ضرر.`, side);
       changeLP(foeSide, -attacker.atk);
       if (typeof UI !== 'undefined') UI.render();
       return true;
     }
 
-    // --------------------- مخلوق ضد مخلوق ------------------------
-    if (foe.field.indexOf(target) === -1) {
-      attacker.hasAttacked = false;
-      return false;
-    }
-
+    // 3) مخلوق ضد مخلوق
     const isDefence = target.position === 'defence';
-    const targetValue = isDefence ? target.def : target.atk;
+    const targetValue = defenceValue(target);
     const diff = attacker.atk - targetValue;
 
+    if (target.immune) {
+      addLog(`${who(side)}: ${attacker.name} يهجم على ${target.name} والدرع بيصدّ الهجوم.`, side);
+      if (typeof UI !== 'undefined') UI.render();
+      return true;
+    }
+
     if (diff > 0) {
-      // المهاجم أقوى: الهدف بيتدمر
-      foe.field.splice(foe.field.indexOf(target), 1);
+      const result = destroyCreature(foeSide, target, { card: attacker });
+      if (ab && ab.kind === 'growOnKill' && result === 'destroyed') {
+        attacker.atk += ab.value;
+        addLog(`${who(side)}: ${attacker.name} يكبر — هجومه بقى ${attacker.atk}.`, side);
+      }
       if (isDefence) {
-        addLog(`${who(side)}: ${attacker.name} (${attacker.atk}) يدمّر ${target.name} المدافع (${target.def}).`, side);
+        addLog(`${who(side)}: ${attacker.name} (${attacker.atk}) يدمّر ${target.name} المدافع (${targetValue}).`, side);
       } else {
-        addLog(`${who(side)}: ${attacker.name} (${attacker.atk}) يدمّر ${target.name} (${target.atk}) — ${diff} ضرر.`, side);
+        addLog(`${who(side)}: ${attacker.name} (${attacker.atk}) يدمّر ${target.name} (${targetValue}) — ${diff} ضرر.`, side);
         changeLP(foeSide, -diff);
       }
     } else if (diff === 0) {
-      // تعادل: الاتنين بيتدمروا
-      foe.field.splice(foe.field.indexOf(target), 1);
-      me.field.splice(me.field.indexOf(attacker), 1);
       addLog(`${who(side)}: ${attacker.name} و${target.name} اتدمّروا (${attacker.atk} = ${targetValue}).`, side);
+      destroyCreature(foeSide, target, { card: attacker });
+      if (!attacker.immune) destroyCreature(side, attacker, { card: target });
     } else {
-      // المهاجم أضعف: هو اللي بيتدمر، والفرق ضرر على صاحبه
-      me.field.splice(me.field.indexOf(attacker), 1);
-      if (isDefence) {
-        addLog(`${who(side)}: ${attacker.name} (${attacker.atk}) ارتد عن ${target.name} المدافع (${target.def}) وتدمّر.`, side);
-        changeLP(side, -Math.abs(diff));
+      addLog(`${who(side)}: ${attacker.name} (${attacker.atk}) ارتد عن ${target.name} (${targetValue}).`, side);
+      if (attacker.immune) {
+        addLog(`${who(side)}: الدرع حمى ${attacker.name} من التدمير.`, side);
       } else {
-        addLog(`${who(side)}: ${attacker.name} (${attacker.atk}) ارتد عن ${target.name} (${target.atk}) — ${Math.abs(diff)} ضرر عليه.`, side);
-        changeLP(side, -Math.abs(diff));
+        destroyCreature(side, attacker, { card: target });
+        if (!isDefence) changeLP(side, -Math.abs(diff));
       }
     }
 
@@ -316,21 +430,19 @@ const Engine = (function () {
 
     state.players[side].field.forEach((c) => {
       c.hasAttacked = false;
+      c.immune = false;         // الدرع بينتهي مع بداية دور صاحبه
+      c.extraAttacks = 0;       // الهجمات الإضافية بتتصفّر
     });
 
     addLog(`— دور ${who(side)} —`, 'sys');
-    const drawn = draw(side, RULES.drawPerTurn);
+    draw(side, RULES.drawPerTurn);
     if (state.over) {
       if (typeof UI !== 'undefined') UI.render();
       return;
     }
-    if (drawn.length) {
-      addLog(`${who(side)}: سحب ورقة.`, side);
-    }
 
     if (typeof UI !== 'undefined') UI.render();
 
-    // لو الدور للكمبيوتر، نادي على عقله
     if (side === 'opp' && !state.over) {
       state.busy = true;
       if (typeof UI !== 'undefined') UI.render();
@@ -369,7 +481,6 @@ const Engine = (function () {
       state.players[side].field = [];
     });
 
-    // أوراق البداية
     draw('me', RULES.handSize);
     draw('opp', RULES.handSize);
 
@@ -380,7 +491,6 @@ const Engine = (function () {
   /* --------------------------- الواجهة العامة --------------------------- */
 
   return {
-    // حالة للقراءة
     state: state,
     other: other,
     lp: lp,
@@ -393,7 +503,7 @@ const Engine = (function () {
     canCast: canCast,
     canAttack: canAttack,
     canChangePosition: canChangePosition,
-    // حركات
+    defenceValue: defenceValue,
     summon: summon,
     castSpell: castSpell,
     attack: attack,
@@ -418,6 +528,22 @@ const UI = (function () {
   let toastTimer = null;
 
   const $ = (id) => document.getElementById(id);
+
+  /* لون شارة القدرة حسب توقيتها */
+  const ABILITY_GROUP = {
+    drawOnSummon: 'summon',
+    drawSpellOnSummon: 'summon',
+    onSummonDamage: 'summon',
+    onAttackDamage: 'attack',
+    growOnKill: 'attack',
+    rush: 'attack',
+    returnToHand: 'destroy',
+    retaliate: 'destroy',
+    onDestroyDamage: 'destroy',
+    onDestroyHeal: 'destroy',
+    reviveOnce: 'destroy',
+    stalwart: 'passive'
+  };
 
   /* ------------------------------ الأدوات ------------------------------ */
 
@@ -455,9 +581,11 @@ const UI = (function () {
 
     if (card.type === 'creature') {
       if (card.position === 'defence') div.classList.add('defence');
-      div.setAttribute('aria-label', `${card.name}، هجوم ${card.atk}، دفاع ${card.def}`);
+      if (card.immune) div.classList.add('immune');
+      const abilityText = card.ability ? '، ' + card.ability.short : '';
+      div.setAttribute('aria-label', `${card.name}، هجوم ${card.atk}، دفاع ${card.def}${abilityText}`);
     } else {
-      div.setAttribute('aria-label', `${card.name}، تعويذة: ${card.text}`);
+      div.setAttribute('aria-label', `${card.name}، تعويذة: ${card.spell.text}`);
     }
 
     if (opts.selected) div.classList.add('selected');
@@ -487,7 +615,28 @@ const UI = (function () {
     name.textContent = card.name;
     div.appendChild(name);
 
+    // سطر القدرة على وش الورقة (الشرح الكامل في قواعد اللعبة)
+    const abilityLine = document.createElement('div');
+    abilityLine.className = 'ability-text';
+    abilityLine.textContent = card.type === 'creature'
+      ? (card.ability ? card.ability.short : '')
+      : (card.spell ? card.spell.text : '');
+    div.appendChild(abilityLine);
+
     if (card.type === 'creature') {
+      // شارة توقيت القدرة (استدعاء / هجوم / تدمير / دائم)
+      if (card.ability) {
+        const chip = document.createElement('div');
+        chip.className = 'ability-chip ' + ABILITY_GROUP[card.ability.kind];
+        chip.textContent = card.ability.label;
+        div.appendChild(chip);
+      }
+      if (card.immune) {
+        const shield = document.createElement('div');
+        shield.className = 'badge immune-badge';
+        shield.textContent = '🛡️';
+        div.appendChild(shield);
+      }
       if (card.position === 'defence') {
         const badge = document.createElement('div');
         badge.className = 'badge';
@@ -599,6 +748,21 @@ const UI = (function () {
       hint.textContent = 'الكمبيوتر بيلعب… استنى دورك.';
       bar.appendChild(hint);
       return;
+    }
+
+    // لو فيه ورقة مختارة، اعرض قدرتها كاملة قبل الأزرار
+    if (selection && selection.card) {
+      const picked = selection.card;
+      const full = picked.type === 'creature'
+        ? (picked.ability ? picked.ability.text : '')
+        : (picked.spell ? picked.spell.text : picked.text);
+      const info = document.createElement('div');
+      info.className = 'card-info';
+      const strong = document.createElement('b');
+      strong.textContent = picked.name + ': ';
+      info.appendChild(strong);
+      info.appendChild(document.createTextNode(full));
+      bar.appendChild(info);
     }
 
     // في وضع اختيار هدف
@@ -812,18 +976,35 @@ const UI = (function () {
     }, 600);
   }
 
+  /** قائمة كل قدرات الأوراق — بتتبني من cards.js عشان تفضل متزامنة. */
+  function abilityRows() {
+    const rows = [];
+    Object.keys(CARDS).forEach(function (id) {
+      const c = CARDS[id];
+      if (c.type === 'creature' && c.ability) {
+        rows.push('<li><b>' + c.name + '</b> <span class="tag">' + c.ability.label + '</span> — ' + c.ability.text + '</li>');
+      }
+      if (c.type === 'spell' && c.spell) {
+        rows.push('<li><b>' + c.name + '</b> <span class="tag spell">تعويذة</span> — ' + c.spell.text + '</li>');
+      }
+    });
+    return rows.join('');
+  }
+
   function showRules() {
     dialog('إزاي تلعب', `
       <ul>
         <li>كل لاعب عنده <b>${RULES.lifePoints}</b> نقطة حياة، وأول واحد نقاطه توصل صفر يخسر.</li>
         <li>في بداية دورك بتسحب ورقة، وعندك <b>استدعاء واحد</b> و<b>تعويذة واحدة</b> في الدور.</li>
-        <li>المخلوق اللي بيتستدعى ما يقدرش يهجم في نفس الدور.</li>
-        <li>مخلوق في وضع <b>الهجوم</b> يقدر يهجم. في وضع <b>الدفاع</b> بيحميك: لو الخصم هجم عليه، بيقارن هجومه بدفاعك.</li>
+        <li>المخلوق اللي بيتستدعى ما يقدرش يهجم في نفس الدور، إلا لو قدرته بتقول غير كده.</li>
+        <li>مخلوق في وضع <b>الهجوم</b> يقدر يهجم. في وضع <b>الدفاع</b> بيتصدّى بدفاعه، والخصم ما بياخدش ضرر على نقاط حياتك لما يكسره.</li>
         <li>الهجوم على مخلوق: الأعلى بيكسر الأقل، والفرق ضرر على صاحب الأقل. لو متساويين الاتنين بيتكسروا.</li>
         <li>لو ملعب الخصم فاضي، الهجوم المباشر بياخد من نقاط حياته على طول.</li>
         <li>لو خلصت أوراقك ومش قادر تسحب، بتخسر.</li>
+        <li>ملعبك فيه ٣ خانات، ومجموعتك ٢٤ ورقة.</li>
       </ul>
-      <p>ملعبك فيه ٣ خانات. التعاويذ: تقوية، ضرر، شفاء، تدمير، وسحب أوراق.</p>
+      <p><b>قدرات الأوراق</b> — كل ورقة ليها قدرة، والكلمة اللي على وش الورقة بتقول توقيتها: <span class="tag">استدعاء</span> أو <span class="tag">هجوم</span> أو <span class="tag">تدمير</span> أو <span class="tag">دائم</span>.</p>
+      <ul class="abilities">${abilityRows()}</ul>
     `, [{ label: 'تمام', cls: 'primary' }]);
   }
 
