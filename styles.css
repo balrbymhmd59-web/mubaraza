@@ -2,7 +2,8 @@
    styles.css — شكل اللعبة
    --------------------------------------------------------------------------
    نفس لغة تصميم تطبيق «دردشة»: دارك، أركان دائرية، خط Cairo، موبايل أولًا.
-   كل المقاسات بالـ rem/px وبتتظبط من :root عشان تعدّل بسهولة.
+   كل المقاسات بتتكيّف مع عرض الشاشة (clamp + minmax) عشان ما يحصلش قص
+   ولا تراكب على الشاشات الضيقة (360px) ولا مع تكبير الخطوط.
    ========================================================================== */
 
 :root {
@@ -20,12 +21,16 @@
   --green: #23a55a;
   --red: #da373c;
 
-  /* ألوان خاصة باللعبة */
+  /* ألوان اللعبة */
   --gold: #e3b341;
+  --mana: #4aa3ff;
+  --atk: #f0883e;
+  --hp: #58a6ff;
   --card-line: #43464d;
   --spell-a: #2f3560;
   --spell-b: #242842;
-  --spell-line: #5b6ad0;
+  --counter-a: #3a2f4e;
+  --counter-b: #2a2238;
 
   --radius: 10px;
   --font: "Cairo", "Segoe UI", Tahoma, system-ui, "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
@@ -41,7 +46,7 @@ html, body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font);
-  /* بيمنع تكبير الخطوط الأوتوماتيك في متصفحات الموبايل (Samsung Internet وغيره) */
+  /* بيمنع تكبير الخطوط الأوتوماتيك في متصفحات الموبايل */
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -51,10 +56,9 @@ body {
   justify-content: center;
   overflow: hidden;
   overflow-x: hidden;
-  /* خلفية خفيفة بتدي إحساس الملعب */
   background-image:
     radial-gradient(1200px 600px at 50% -10%, rgba(88, 101, 242, 0.18), transparent 60%),
-    radial-gradient(900px 500px at 50% 110%, rgba(35, 165, 90, 0.10), transparent 60%);
+    radial-gradient(900px 500px at 50% 110%, rgba(227, 179, 65, 0.10), transparent 60%);
 }
 
 /* ------------------------------- الهيكل ---------------------------------- */
@@ -63,8 +67,8 @@ body {
   width: 100%;
   max-width: 540px;
   min-width: 0;
-  overflow: hidden;
   height: 100dvh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   position: relative;
@@ -74,20 +78,21 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px 6px;
+  padding: 9px 12px 5px;
+  flex: 0 0 auto;
 }
 
 .brand {
   font-weight: 700;
   font-size: 1rem;
-  letter-spacing: 0.2px;
   flex: 1;
+  min-width: 0;
 }
 
 .brand small {
   display: block;
   font-weight: 400;
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   color: var(--muted);
 }
 
@@ -102,6 +107,7 @@ body {
   font-family: var(--font);
   padding: 0 10px;
   cursor: pointer;
+  flex: 0 0 auto;
 }
 
 .icon-btn:active { background: var(--panel-3); }
@@ -109,129 +115,301 @@ body {
 /* ------------------------------- الملعب ---------------------------------- */
 
 .board {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 6px;
-  padding: 4px 10px;
+  gap: 4px;
+  padding: 2px 10px;
   overflow: hidden;
 }
 
 .side {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
+  min-width: 0;
 }
 
-.side.opp { justify-content: flex-start; }
-.side.me { justify-content: flex-end; }
-
-/* شريط اللاعب: الاسم + نقاط الحياة + عدد الأوراق */
-.player-row {
+/* صف البطل */
+.hero-row {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.72rem;
   min-width: 0;
-  color: var(--muted);
+  padding: 3px 5px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: rgba(43, 45, 49, 0.55);
 }
 
-.player-row .pname {
-  flex: 0 0 auto;
-  color: var(--ink);
+.hero-row.targetable-hero {
+  border-color: var(--red);
+  box-shadow: 0 0 0 2px rgba(218, 55, 60, 0.35);
+  animation: pulse-target 1.1s ease-in-out infinite;
+}
+
+.hero-art { font-size: 1.15rem; flex: 0 0 auto; }
+
+.hero-info { flex: 1 1 auto; min-width: 0; }
+
+.hero-name {
+  font-size: clamp(0.62rem, 3vw, 0.74rem);
   font-weight: 600;
-  font-size: 0.8rem;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.lp-wrap {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.lp-bar {
-  flex: 1;
-  height: 8px;
+.hpbar {
+  position: relative;
+  height: 12px;
   background: var(--rail);
+  border: 1px solid var(--line);
   border-radius: 999px;
   overflow: hidden;
-  border: 1px solid var(--line);
+  margin-top: 2px;
 }
 
-.lp-bar > i {
+.hpbar > i {
   display: block;
   height: 100%;
   width: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--green), #3ba55d);
-  transition: width 0.45s ease;
+  transition: width 0.4s ease;
 }
 
-.lp-bar.low > i { background: linear-gradient(90deg, #f0b232, var(--red)); }
+.hpbar.low > i { background: linear-gradient(90deg, #f0b232, var(--red)); }
 
-.lp-value {
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
+.hp-num {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.58rem;
   font-weight: 700;
-  font-size: clamp(0.7rem, 3.4vw, 0.82rem);
-  min-width: 38px;
-  text-align: center;
-  background: var(--panel-2);
-  border: 1px solid var(--card-line);
-  border-radius: 6px;
-  padding: 1px 6px;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+/* حبات المانا */
+.mana-pips {
+  display: flex;
+  gap: 2px;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+
+.pip {
+  width: 7px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--rail);
+  border: 1px solid #3a3d44;
+}
+
+.pip.full {
+  background: linear-gradient(180deg, #6cc0ff, var(--mana));
+  border-color: #2f7bbd;
+  box-shadow: 0 0 5px rgba(74, 163, 255, 0.5);
 }
 
 .pile {
   background: var(--panel-2);
   border: 1px solid var(--card-line);
   border-radius: 6px;
-  padding: 1px 5px;
-  font-size: clamp(0.62rem, 3vw, 0.7rem);
+  padding: 0 5px;
+  font-size: clamp(0.6rem, 2.9vw, 0.68rem);
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.power-btn {
+  flex: 0 0 auto;
+  font-family: var(--font);
+  font-size: clamp(0.56rem, 2.7vw, 0.66rem);
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--panel-3);
+  border: 1px solid var(--card-line);
+  border-radius: 7px;
+  padding: 4px 6px;
+  cursor: pointer;
   white-space: nowrap;
 }
 
+.power-btn.ready {
+  border-color: var(--gold);
+  color: #ffe6a8;
+  box-shadow: 0 0 0 1px rgba(227, 179, 65, 0.35);
+}
+
+.power-btn:disabled { opacity: 0.45; }
+
 /* صفوف المخلوقات */
-.field {
+.row { min-width: 0; }
+
+.board-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
-  min-height: clamp(100px, 17vh, 170px);
-  min-width: 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
 }
 
-.slot {
-  border: 1px dashed #3a3d44;
+.bslot {
+  min-width: 0;
+  min-height: clamp(72px, 11.5vh, 98px);
   border-radius: var(--radius);
-  min-width: 0;
-  min-height: clamp(100px, 17vh, 170px);
   display: flex;
-  align-items: stretch;
-  justify-content: stretch;
-  position: relative;
 }
 
-.slot.empty::after {
+.bslot.empty {
+  border: 1px dashed #3a3d44;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.012), transparent);
+}
+
+/* ورقة الملعب */
+.bcard {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-radius: var(--radius);
+  border: 1px solid var(--card-line);
+  background: linear-gradient(165deg, var(--panel-3), var(--panel));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 3px 3px 2px;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  animation: card-in 0.2s ease both;
+}
+
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+
+.bcard.can-attack { border-color: #4f7d5f; }
+
+.bcard.has-skill::after {
   content: "";
   position: absolute;
-  inset: 0;
-  border-radius: var(--radius);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.015), transparent);
+  top: 3px;
+  inset-inline-end: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 6px rgba(227, 179, 65, 0.8);
 }
 
-/* خط الفصل بين الملعبين */
+.bcard.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(88, 101, 242, 0.6);
+  transform: translateY(-2px);
+}
+
+.bcard.targetable {
+  border-color: var(--red);
+  box-shadow: 0 0 0 2px rgba(218, 55, 60, 0.55);
+  animation: pulse-target 1.1s ease-in-out infinite;
+}
+
+@keyframes pulse-target {
+  50% { box-shadow: 0 0 0 5px rgba(218, 55, 60, 0.18); }
+}
+
+.bcard.silenced { opacity: 0.62; border-style: dashed; }
+
+.bcard-top {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  font-size: clamp(0.6rem, 3vw, 0.72rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.bcard-top .atk { color: var(--atk); text-align: start; }
+.bcard-top .hp { color: var(--hp); text-align: end; }
+.bcard-top .hp.hurt { color: #ff8a8a; }
+
+.bcard-art {
+  font-size: clamp(1rem, 4.8vw, 1.45rem);
+  line-height: 1.1;
+  margin-top: 1px;
+}
+
+.bcard-name {
+  font-size: clamp(0.48rem, 2.5vw, 0.58rem);
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.15;
+  max-width: 100%;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  min-height: 2.2em;
+}
+
+.bcard-kw {
+  margin-top: auto;
+  font-size: clamp(0.42rem, 2.2vw, 0.52rem);
+  color: #b6bdc7;
+  text-align: center;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bcard-shield {
+  position: absolute;
+  top: 2px;
+  inset-inline-start: 2px;
+  font-size: 0.6rem;
+}
+
+/* الفخاخ */
+.counter-row {
+  display: flex;
+  gap: 4px;
+  min-height: 20px;
+}
+
+.trap {
+  flex: 0 0 auto;
+  font-size: clamp(0.5rem, 2.5vw, 0.6rem);
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid #4a3f63;
+  background: linear-gradient(180deg, var(--counter-a), var(--counter-b));
+  color: #cbb8e8;
+  white-space: nowrap;
+}
+
+.trap.mine { border-color: #6a5a8f; color: #dcd0f2; }
+.trap.empty { opacity: 0.3; border-style: dashed; background: transparent; color: var(--muted); }
+
+/* خط المنتصف */
 .midline {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   color: var(--muted);
-  font-size: 0.68rem;
+  font-size: clamp(0.6rem, 2.8vw, 0.7rem);
   padding: 2px 0;
+  min-width: 0;
 }
 
 .midline::before,
@@ -242,216 +420,158 @@ body {
   background: linear-gradient(90deg, transparent, #3a3d44, transparent);
 }
 
+.turn-pill {
+  background: var(--accent);
+  color: #fff;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: clamp(0.6rem, 2.8vw, 0.7rem);
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+
+.turn-pill.opp { background: var(--red); }
+
 .ticker {
-  max-width: 78%;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 46%;
   text-align: center;
-  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.turn-pill {
-  background: var(--accent);
-  color: #fff;
-  border-radius: 999px;
-  padding: 2px 10px;
-  font-size: 0.68rem;
-  font-weight: 600;
+.end-btn {
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  font-size: clamp(0.62rem, 2.9vw, 0.72rem);
+  min-height: 28px;
+  white-space: nowrap;
 }
 
-.turn-pill.opp { background: var(--red); }
+/* -------------------------------- اليد ---------------------------------- */
 
-/* ------------------------------- الأوراق --------------------------------- */
+.handbar {
+  padding: 3px 9px 0;
+  flex: 0 0 auto;
+}
 
-.card {
+.hand {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 1px 4px;
+  scrollbar-width: none;
+  align-items: stretch;
+}
+
+.hand::-webkit-scrollbar { display: none; }
+
+.hcard {
   position: relative;
-  flex: 1;
+  flex: 1 1 54px;
+  min-width: 54px;
+  max-width: 86px;
+  height: clamp(92px, 13.5vh, 116px);
   border-radius: var(--radius);
   border: 1px solid var(--card-line);
   background: linear-gradient(165deg, var(--panel-3), var(--panel));
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  padding: 5px 4px 4px;
-  min-width: 0;
+  padding: 3px 3px 2px;
   overflow: hidden;
   cursor: pointer;
   user-select: none;
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
-  animation: card-in 0.22s ease both;
+  opacity: 0.55;
+  transition: transform 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
 }
 
-@keyframes card-in {
-  from { opacity: 0; transform: translateY(10px) scale(0.96); }
-  to   { opacity: 1; transform: none; }
+.hcard.playable { opacity: 1; border-color: #4f7d5f; }
+.hcard.type-spell { background: linear-gradient(165deg, var(--spell-a), var(--spell-b)); border-color: #5b6ad0; }
+.hcard.type-counter { background: linear-gradient(165deg, var(--counter-a), var(--counter-b)); border-color: #6a5a8f; }
+.hcard.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(88, 101, 242, 0.6); transform: translateY(-3px); opacity: 1; }
+.hcard:active { transform: scale(0.97); }
+
+.hcost {
+  position: absolute;
+  top: 2px;
+  inset-inline-start: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #8fd0ff, var(--mana));
+  color: #06283f;
+  font-size: 0.58rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1;
 }
 
-.card.spell {
-  background: linear-gradient(165deg, var(--spell-a), var(--spell-b));
-  border-color: var(--spell-line);
-}
+.hart { font-size: clamp(1rem, 5vw, 1.4rem); line-height: 1.1; margin-top: 6px; }
 
-.card .art { font-size: clamp(1.05rem, 5vw, 1.6rem); line-height: 1.05; }
-
-.card .cname {
-  font-size: clamp(0.5rem, 2.7vw, 0.62rem);
-  min-height: 2.2em;
+.hname {
+  font-size: clamp(0.48rem, 2.5vw, 0.58rem);
   font-weight: 600;
   text-align: center;
   line-height: 1.15;
-  margin-top: 1px;
   max-width: 100%;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+  min-height: 2.2em;
 }
 
-/* الأرقام في آخر الورقة كصف شبكي: مستحيل يتراكبوا فوق بعض */
-.card .stats {
+.hline {
+  font-size: clamp(0.42rem, 2.15vw, 0.5rem);
+  color: #b6bdc7;
+  text-align: center;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hstats {
   margin-top: auto;
   width: 100%;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 2px;
-  font-size: clamp(0.5rem, 2.6vw, 0.62rem);
+  font-size: clamp(0.52rem, 2.6vw, 0.62rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
 }
 
-.card .stats .atk { text-align: start; }
-.card .stats .def { text-align: end; }
-
-.card .atk { color: #f0883e; }
-.card .def { color: #58a6ff; }
-
-.card .stars {
-  font-size: 0.5rem;
-  color: var(--gold);
-  letter-spacing: -1px;
-  line-height: 1;
-  padding-inline-end: 1px;
-}
-
-.card.defence {
-  background: linear-gradient(165deg, #2c3340, #242932);
-  border-color: #4a5a70;
-}
-
-.card.defence .badge {
-  position: absolute;
-  top: 2px;
-  inset-inline-start: 2px;
-  font-size: 0.6rem;
-}
-
-.card.selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(88, 101, 242, 0.6), 0 6px 16px rgba(0, 0, 0, 0.45);
-  transform: translateY(-3px);
-}
-
-.card.targetable {
-  border-color: var(--red);
-  box-shadow: 0 0 0 2px rgba(218, 55, 60, 0.55);
-  animation: pulse-target 1.1s ease-in-out infinite;
-}
-
-@keyframes pulse-target {
-  50% { box-shadow: 0 0 0 5px rgba(218, 55, 60, 0.18); }
-}
-
-.card.used { opacity: 0.45; }
-
-.card.attack-anim { animation: attack 0.34s ease; }
-
-@keyframes attack {
-  40% { transform: translateY(-10px) scale(1.05); }
-}
-
-.card.dying { animation: dying 0.32s ease forwards; }
-
-@keyframes dying {
-  to { opacity: 0; transform: scale(0.7) rotate(8deg); filter: blur(2px); }
-}
-
-/* أرقام الضرر الطايرة */
-.floater {
-  position: absolute;
-  font-weight: 800;
-  font-size: 1rem;
-  color: #ff6b6b;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
-  pointer-events: none;
-  animation: float-up 1s ease forwards;
-  z-index: 5;
-}
-
-.floater.heal { color: #7ee787; }
-
-@keyframes float-up {
-  0% { opacity: 0; transform: translateY(6px) scale(0.8); }
-  25% { opacity: 1; transform: translateY(-6px) scale(1.1); }
-  100% { opacity: 0; transform: translateY(-34px) scale(1); }
-}
-
-/* -------------------------------- اليد ---------------------------------- */
-
-.handbar {
-  padding: 6px 10px 0;
-}
-
-.hand {
-  display: flex;
-  gap: 5px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding: 3px 2px 6px;
-  scrollbar-width: none;
-  min-height: 0;
-  align-items: stretch;
-}
-
-.hand::-webkit-scrollbar { display: none; }
-
-.hand .card {
-  flex: 1 1 52px;
-  min-width: 52px;
-  max-width: 88px;
-  height: clamp(104px, 15vh, 128px);
-  padding: 5px 4px 4px;
-}
-
-.hand .card .art { font-size: clamp(1.1rem, 5.4vw, 1.7rem); }
-.hand .card .cname { font-size: clamp(0.5rem, 2.7vw, 0.63rem); }
-.hand .card.playable { border-color: #4f7d5f; }
-.hand .card:active { transform: scale(0.97); }
+.hstats .atk { color: var(--atk); text-align: start; }
+.hstats .hp { color: var(--hp); text-align: end; }
 
 /* ---------------------------- شريط الأوامر ------------------------------- */
 
 .actionbar {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   align-items: center;
-  padding: 6px 10px 10px;
-  min-height: 52px;
+  padding: 4px 9px 8px;
+  min-height: 50px;
   flex-wrap: wrap;
+  flex: 0 0 auto;
 }
 
 .btn {
   font-family: var(--font);
-  font-size: 0.78rem;
+  font-size: clamp(0.7rem, 3.2vw, 0.78rem);
   font-weight: 600;
   color: var(--ink);
   background: var(--panel-3);
   border: 1px solid var(--card-line);
   border-radius: 8px;
-  padding: 9px 12px;
+  padding: 8px 11px;
   cursor: pointer;
   transition: background 0.15s ease, opacity 0.15s ease;
   flex: 1;
@@ -465,11 +585,27 @@ body {
 .btn.ghost { background: transparent; }
 
 .hint {
-  font-size: 0.72rem;
+  font-size: clamp(0.62rem, 2.9vw, 0.72rem);
   color: var(--muted);
   flex: 1 0 100%;
   text-align: center;
+  line-height: 1.45;
 }
+
+.card-info {
+  flex: 1 0 100%;
+  font-size: clamp(0.62rem, 2.9vw, 0.72rem);
+  line-height: 1.5;
+  color: var(--ink);
+  background: rgba(88, 101, 242, 0.12);
+  border: 1px solid rgba(88, 101, 242, 0.35);
+  border-radius: 8px;
+  padding: 5px 8px;
+  max-height: 4.6em;
+  overflow: hidden;
+}
+
+.card-info b { color: #cfd4ff; }
 
 /* -------------------------------- السجل ---------------------------------- */
 
@@ -523,7 +659,7 @@ body {
   display: none;
   align-items: center;
   justify-content: center;
-  padding: 18px;
+  padding: 16px;
   z-index: 30;
 }
 
@@ -537,144 +673,23 @@ body {
   background: var(--panel-2);
   border: 1px solid var(--card-line);
   border-radius: 14px;
-  padding: 18px;
+  padding: 16px;
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
 }
 
-.dialog h2 {
-  margin: 0 0 4px;
-  font-size: 1.1rem;
-}
+.dialog h2 { margin: 0 0 4px; font-size: 1.05rem; }
 
 .dialog p,
 .dialog li {
   color: var(--muted);
-  font-size: 0.82rem;
-  line-height: 1.7;
+  font-size: 0.8rem;
+  line-height: 1.65;
 }
 
 .dialog ul { padding-inline-start: 18px; margin: 8px 0; }
 
-.dialog .actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 14px;
-}
+.dialog .actions { display: flex; gap: 8px; margin-top: 14px; }
 
-.toast {
-  position: absolute;
-  inset-inline: 0;
-  top: 64px;
-  margin-inline: auto;
-  width: fit-content;
-  max-width: 80%;
-  background: rgba(43, 45, 49, 0.96);
-  border: 1px solid var(--card-line);
-  color: var(--ink);
-  font-size: 0.78rem;
-  padding: 7px 14px;
-  border-radius: 999px;
-  opacity: 0;
-  transform: translateY(-6px);
-  transition: opacity 0.18s ease, transform 0.18s ease;
-  pointer-events: none;
-  z-index: 25;
-}
-
-.toast.show { opacity: 1; transform: none; }
-
-/* شاشات أعرض شوية (تابلت/كمبيوتر) */
-@media (min-width: 560px) {
-  .board { padding: 4px 16px; }
-  .field { min-height: 118px; }
-  .slot { min-height: 118px; }
-  .hand .card { flex-basis: 92px; width: 92px; height: 128px; }
-  .card .art { font-size: 1.7rem; }
-  .hand .card .art { font-size: 1.9rem; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
-}
-
-/* طبقة الأرقام الطايرة (فوق كل حاجة، من غير ما تاخد كليكات) */
-.fx {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-  z-index: 15;
-}
-
-/* زر إنهاء الدور في خط المنتصف */
-.end-btn {
-  flex: 0 0 auto;
-  padding: 6px 12px;
-  font-size: 0.72rem;
-  min-height: 30px;
-}
-
-/* ---------------------------- قدرات الأوراق ---------------------------- */
-
-/* سطر القدرة على وش الورقة */
-.card .ability-text {
-  font-size: clamp(0.42rem, 2.35vw, 0.52rem);
-  line-height: 1.25;
-  min-height: 2.5em;
-  color: #c3c9d2;
-  text-align: center;
-  margin-top: 1px;
-  max-width: 100%;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-
-.hand .card .ability-text { font-size: clamp(0.4rem, 2.3vw, 0.5rem); }
-
-/* كلمة توقيت القدرة جوه سطر القدرة */
-.ability-label { font-weight: 700; }
-
-.ability-label.summon { color: #aeb6ff; }
-.ability-label.attack { color: #f3bb96; }
-.ability-label.destroy { color: #f0a3a5; }
-.ability-label.passive { color: #9fd6b0; }
-.ability-label.spell { color: #e8cd8a; }
-
-/* مخلوق عليه «درع الحجر» */
-.card.immune {
-  border-color: #58a6ff;
-  box-shadow: 0 0 0 2px rgba(88, 166, 255, 0.5), 0 0 18px rgba(88, 166, 255, 0.25);
-}
-
-.card .badge.immune-badge {
-  inset-inline-start: auto;
-  inset-inline-end: 2px;
-  top: 2px;
-}
-
-/* شارة الدفاع تروح الناحية التانية عشان ما تتعارضش مع شارة القدرة */
-.card.defence .badge {
-  inset-inline-start: auto;
-  inset-inline-end: 2px;
-}
-
-/* شرح القدرة كامل وقت اختيار الورقة */
-.card-info {
-  flex: 1 0 100%;
-  font-size: 0.72rem;
-  line-height: 1.55;
-  color: var(--ink);
-  background: rgba(88, 101, 242, 0.12);
-  border: 1px solid rgba(88, 101, 242, 0.35);
-  border-radius: 8px;
-  padding: 6px 9px;
-}
-
-.card-info b { color: #cfd4ff; }
-
-/* قائمة القدرات في نافذة القواعد */
 .dialog ul.abilities {
   padding-inline-start: 0;
   list-style: none;
@@ -698,23 +713,76 @@ body {
   margin-inline-start: 2px;
 }
 
-.dialog .tag.spell {
-  background: rgba(227, 179, 65, 0.18);
-  border-color: rgba(227, 179, 65, 0.45);
-  color: #e8cd8a;
+/* ---------------------------- الطبقات المساعدة -------------------------- */
+
+.fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 15;
 }
 
+.floater {
+  position: absolute;
+  font-weight: 800;
+  font-size: 0.95rem;
+  color: #ff6b6b;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  animation: float-up 1s ease forwards;
+}
 
-/* شاشات ضيقة (٣٦٠px وأقل): حشو أقل ومساحات أضيق */
+.floater.heal { color: #7ee787; }
+
+@keyframes float-up {
+  0% { opacity: 0; transform: translateY(6px) scale(0.8); }
+  25% { opacity: 1; transform: translateY(-6px) scale(1.1); }
+  100% { opacity: 0; transform: translateY(-30px) scale(1); }
+}
+
+.toast {
+  position: absolute;
+  inset-inline: 0;
+  top: 58px;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: 82%;
+  background: rgba(43, 45, 49, 0.96);
+  border: 1px solid var(--card-line);
+  color: var(--ink);
+  font-size: 0.76rem;
+  padding: 7px 14px;
+  border-radius: 999px;
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: none;
+  z-index: 25;
+}
+
+.toast.show { opacity: 1; transform: none; }
+
+/* شاشات أوسع */
+@media (min-width: 560px) {
+  .board { padding: 2px 16px; }
+  .bslot { min-height: clamp(84px, 12vh, 110px); }
+  .hcard { flex-basis: 62px; }
+}
+
+/* شاشات ضيقة (٣٦٠px وأقل) */
 @media (max-width: 380px) {
-  .board { padding: 3px 7px; }
-  .topbar { padding: 8px 8px 4px; gap: 6px; }
+  .topbar { padding: 7px 8px 4px; gap: 6px; }
   .brand { font-size: 0.94rem; }
   .icon-btn { min-width: 30px; height: 30px; padding: 0 8px; font-size: 0.82rem; }
-  .handbar { padding: 4px 7px 0; }
-  .actionbar { padding: 5px 7px 8px; gap: 5px; }
-  .btn { padding: 8px 10px; font-size: 0.74rem; }
-  .midline { font-size: 0.64rem; gap: 6px; }
-  .end-btn { padding: 5px 9px; font-size: 0.68rem; }
-  .card .ability-text { font-size: 0.42rem; }
+  .board { padding: 2px 7px; }
+  .handbar { padding: 3px 7px 0; }
+  .actionbar { padding: 3px 7px 7px; gap: 4px; }
+  .btn { padding: 7px 9px; }
+  .hero-row { gap: 5px; padding: 2px 4px; }
+  .power-btn { padding: 3px 5px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

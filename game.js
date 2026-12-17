@@ -1,48 +1,37 @@
 /* ==========================================================================
-   game.js — محرّك المبارزة
+   game.js — محرّك المبارزة (الجزء الأول: القواعد)
    --------------------------------------------------------------------------
-   الجزء الأول: الحالة والقواعد (من غير أي لمس للـ DOM).
-   الجزء الثاني (تحت): الواجهة والرسم والتفاعل.
+   الجزء التاني تحت: الواجهة والرسم والتفاعل.
 
-   المحرّك بيشتغل على "جانبين": 'me' (اللاعب) و 'opp' (الكمبيوتر).
-   كل دالة بتتحقق من صحة الحركة الأول، وبعدين تعدّل الحالة، وبعدين ترسم.
-   الـ AI في ai.js بينادي على نفس الدوال دي، فمفيش قواعد خاصة بالكمبيوتر.
+   المحرّك بيشتغل على جانبين: 'me' (اللاعب) و 'opp' (الكمبيوتر).
+   كل دالة بتتحقق الأول، بعدين تعدّل الحالة، بعدين ترسم.
+   عقل الخصم في ai.js بينادي على نفس الدوال، فمفيش قواعد خاصة بيه.
 
-   القدرات: كل قدرة ليها توقيت وبتتنفّذ في مكان واحد:
-     الاستدعاء → triggerSummon
-     الهجوم    → attack
-     التدمير   → destroyCreature
-     الدائم    → defenceValue / canAttack (بتتقرأ وقت الحاجة)
+   ترتيب الضرر والتدمير:
+     damageAny → damageCreature → destroyCreature (وبتشغّل «إحياء» والفخاخ)
    ========================================================================== */
 
 const Engine = (function () {
   /* ------------------------------- الحالة ------------------------------- */
   const state = {
-    gen: 0,              // رقم المباراة (بيزيد مع كل «جديد»)
-    turn: 'me',          // صاحب الدور الحالي
-    turnNumber: 1,       // رقم الدور
+    gen: 0,
+    turn: 'me',
+    turnNumber: 1,
     over: false,
     winner: null,
-    busy: false,         // true وقت ما الكمبيوتر بيلعب
+    busy: false,
     players: {
-      me:  { name: 'أنت',       lp: RULES.lifePoints, deck: [], hand: [], field: [] },
-      opp: { name: 'الكمبيوتر', lp: RULES.lifePoints, deck: [], hand: [], field: [] }
-    },
-    flags: {
-      me:  { summoned: false, cast: false },
-      opp: { summoned: false, cast: false }
+      me:  { hero: null, mana: 0, maxMana: 0, deck: [], hand: [], board: [], counters: [], powerUsed: false },
+      opp: { hero: null, mana: 0, maxMana: 0, deck: [], hand: [], board: [], counters: [], powerUsed: false }
     },
     log: []
   };
 
   let uidSeq = 1;
-
-  /** اسم الجانب في السجل (صيغة محايدة عشان الجملة تفضل سليمة). */
+  const other = (side) => (side === 'me' ? 'opp' : 'me');
   const who = (side) => (side === 'me' ? 'إنت' : 'الكمبيوتر');
 
   /* ------------------------------ أدوات ------------------------------- */
-
-  const other = (side) => (side === 'me' ? 'opp' : 'me');
 
   function shuffle(list) {
     const arr = list.slice();
@@ -53,388 +42,488 @@ const Engine = (function () {
     return arr;
   }
 
-  /** تحويل معرّف ورقة إلى نسخة قابلة للعب (لها uid وحالة خاصة بيها). */
+  /** نسخة قابلة للعب من الورقة (بحالتها الخاصة). */
   function makeCard(id) {
-    const def = CARDS[id];
-    return {
-      uid: 'c' + uidSeq++,
+    const def = CARDS[id] || TOKENS[id];
+    const card = {
+      uid: 'c' + (uidSeq++),
       id: id,
       name: def.name,
       type: def.type,
+      cost: def.cost || 0,
       art: def.art,
-      text: def.text || (def.ability ? def.ability.text : ''),
-      stars: def.stars || 0,
       atk: def.atk || 0,
-      def: def.def || 0,
-      spell: def.spell || null,
-      ability: def.ability || null,
-      position: def.type === 'creature' ? 'attack' : null,
+      hp: def.hp || 0,
+      maxHp: def.hp || 0,
+      keywords: (def.keywords || []).slice(),
+      skill: def.skill ? Object.assign({}, def.skill) : null,
+      spell: def.spell ? Object.assign({}, def.spell) : null,
+      counter: def.counter ? Object.assign({}, def.counter) : null,
+      token: !!def.token,
+      // حالة أثناء اللعب
       hasAttacked: false,
-      summonedOnTurn: 0,
-      changedPositionOnTurn: 0,
-      immune: false,        // من «درع الحجر»
-      extraAttacks: 0,      // من «سيف النور»
-      revived: false,       // استخدم قدرة الرجوع؟
-      killedBy: null
+      summonedTurn: 0,
+      skillUsedTurn: 0,
+      silenced: false,
+      shieldUp: (def.keywords || []).indexOf('shield') !== -1,
+      resurrected: false
     };
+    return card;
   }
 
   function buildDeck() {
     return shuffle(DECK_BLUEPRINT.map(makeCard));
   }
 
-  function addLog(text, side) {
+  function log(text, side) {
     state.log.push({ text: text, side: side || 'sys' });
     if (typeof UI !== 'undefined') UI.renderLog();
   }
 
   /* ------------------------- استعلامات للواجهة ------------------------- */
 
-  const lp = (side) => state.players[side].lp;
-  const field = (side) => state.players[side].field;
+  const hero = (side) => state.players[side].hero;
+  const board = (side) => state.players[side].board;
   const hand = (side) => state.players[side].hand;
+  const counters = (side) => state.players[side].counters;
+  const mana = (side) => state.players[side].mana;
+  const maxMana = (side) => state.players[side].maxMana;
   const deckCount = (side) => state.players[side].deck.length;
   const isOver = () => state.over;
   const currentTurn = () => state.turn;
 
-  const canSummon = (side) =>
-    !state.over && state.turn === side && !state.flags[side].summoned &&
-    state.players[side].field.length < RULES.fieldLimit;
-
-  const canCast = (side) =>
-    !state.over && state.turn === side && !state.flags[side].cast;
-
-  /**
-   * القيمة اللي بيتصدّى بيها المخلوق.
-   * «دفاعه دايماً» بيخليه يستخدم أعلى قيمة عنده في أي وضع.
-   */
-  function defenceValue(card) {
-    if (card.ability && card.ability.kind === 'stalwart') return Math.max(card.atk, card.def);
-    return card.position === 'defence' ? card.def : card.atk;
-  }
-
-  /** هل المخلوق يقدر يهجم دلوقتي؟ («يهجم فورًا» بتتخطى شرط دور الاستدعاء) */
-  function canAttack(side, card) {
+  /** هل الورقة تنفع تتلعب دلوقتي؟ */
+  function canPlay(side, card) {
     if (state.over || state.turn !== side) return false;
-    if (card.type !== 'creature' || card.position !== 'attack') return false;
-    if (card.hasAttacked || card.changedPositionOnTurn === state.turnNumber) return false;
-    const rush = card.ability && card.ability.kind === 'rush';
-    if (!rush && card.summonedOnTurn === state.turnNumber) return false;
+    if (!card || state.players[side].hand.indexOf(card) === -1) return false;
+    if (state.players[side].mana < card.cost) return false;
+    if (card.type === 'creature' && board(side).length >= RULES.boardLimit) return false;
+    if (card.type === 'counter' && counters(side).length >= RULES.counterLimit) return false;
     return true;
   }
 
-  function canChangePosition(side, card) {
-    return !state.over && state.turn === side && card.type === 'creature' &&
-      card.changedPositionOnTurn !== state.turnNumber && !card.hasAttacked;
+  /** هل المخلوق يقدر يهجم؟ (المستدعى بيتعب دور) */
+  function canAttack(side, card) {
+    if (state.over || state.turn !== side) return false;
+    if (!card || board(side).indexOf(card) === -1) return false;
+    if (card.hasAttacked) return false;
+    if (card.summonedTurn === state.turnNumber) return false;
+    return true;
   }
 
-  /* --------------------------- نقاط الحياة ---------------------------- */
+  /** هل قدرة المخلوق متاحة؟ */
+  function canUseSkill(side, card) {
+    if (state.over || state.turn !== side) return false;
+    if (!card || !card.skill || card.silenced) return false;
+    if (board(side).indexOf(card) === -1) return false;
+    if (card.skillUsedTurn === state.turnNumber) return false;
+    if (state.players[side].mana < card.skill.cost) return false;
+    return true;
+  }
 
-  function changeLP(side, amount) {
+  const canUsePower = (side) =>
+    !state.over && state.turn === side && !state.players[side].powerUsed &&
+    state.players[side].mana >= hero(side).power.cost;
+
+  /* ------------------------------- المانا ------------------------------ */
+
+  function spendMana(side, amount) {
+    state.players[side].mana = Math.max(0, state.players[side].mana - amount);
+  }
+
+  /* ------------------------------ الضرر ------------------------------- */
+
+  /** ضرر على أي هدف: {type:'creature', card, side} أو {type:'hero', side}. */
+  function damageAny(target, amount, sourceSide) {
+    if (!target || amount <= 0 || state.over) return 0;
+    if (target.type === 'hero') {
+      damageHero(target.side, amount);
+      return amount;
+    }
+    return damageCreature(target.side, target.card, amount, sourceSide);
+  }
+
+  function damageHero(side, amount) {
+    const h = hero(side);
+    h.hp = Math.max(0, h.hp - amount);
+    if (typeof UI !== 'undefined') UI.floatNumber(side, -amount);
+    if (h.hp <= 0) finish(other(side));
+  }
+
+  /**
+   * ضرر على مخلوق، مع مراعاة «درع» و«حارس الموت».
+   * بترجّع الضرر اللي اتطبّق فعلاً (مهم لـ«امتصاص»).
+   */
+  function damageCreature(side, card, amount, sourceSide) {
+    if (!card || board(side).indexOf(card) === -1) return 0;
+
+    if (card.shieldUp) {
+      card.shieldUp = false;
+      log(`${who(side)}: درع ${card.name} امتص الضربة.`, side);
+      return 0;
+    }
+
+    // فخ «حارس الموت»: يمنع ضربة قاتلة مرة واحدة
+    const guard = counters(side).find((c) => c && c.counter && c.counter.trigger === 'lethal');
+    if (guard && amount >= card.hp) {
+      fireCounter(side, guard, `${card.name} كان هيموت`);
+      card.hp = 1;
+      log(`${who(side)}: ${card.name} فضل عايش بـ1 حياة (فخ).`, side);
+      return 0;
+    }
+
+    card.hp -= amount;
+    if (typeof UI !== 'undefined') UI.floatCreature(card, -amount);
+    if (card.hp <= 0) destroyCreature(side, card);
+    return amount;
+  }
+
+  /** تدمير مخلوق (بيشغّل «إحياء»). */
+  function destroyCreature(side, card) {
     const p = state.players[side];
-    p.lp = Math.max(0, Math.min(RULES.lifePoints, p.lp + amount));
-    if (typeof UI !== 'undefined') UI.floatNumber(side, amount);
-    if (p.lp <= 0) finish(other(side));
+    const index = p.board.indexOf(card);
+    if (index === -1) return 'none';
+
+    if (card.keywords.indexOf('resurrect') !== -1 && !card.resurrected) {
+      card.resurrected = true;
+      card.hp = 1;
+      card.shieldUp = false;
+      card.silenced = false;
+      log(`${who(side)}: ${card.name} يرجع للملعب بـ1 حياة (إحياء).`, side);
+      return 'resurrected';
+    }
+
+    p.board.splice(index, 1);
+    log(`${who(side)}: ${card.name} اتدمّر.`, side);
+    return 'destroyed';
   }
 
-  function finish(winner) {
-    if (state.over) return;
-    state.over = true;
-    state.winner = winner;
-    addLog(winner === 'me' ? '🎉 كسبت المبارزة!' : '💀 خسرت المبارزة.', winner);
-    if (typeof UI !== 'undefined') UI.showResult(winner);
+  /* ------------------------------- الفخاخ ------------------------------ */
+
+  /** تشغيل فخ: بيتشال من منطقة الفخاخ وبينفّذ تأثيره. */
+  function fireCounter(side, counter, reason) {
+    const p = state.players[side];
+    const i = p.counters.indexOf(counter);
+    if (i === -1) return;
+    p.counters.splice(i, 1);
+    log(`${who(side)}: فخ «${counter.name}» اشتغل — ${reason}.`, side);
+    if (typeof UI !== 'undefined') UI.flashCounter(counter.name);
+  }
+
+  /** هل عند الخصم فخ بيشتغل على الهجوم على البطل؟ */
+  function triggerAttackHeroCounter(defenderSide, attackerCard) {
+    const trap = counters(defenderSide).find((c) => c && c.counter && c.counter.trigger === 'attackHero');
+    if (!trap) return false;
+    fireCounter(defenderSide, trap, `${attackerCard.name} هجم على البطل`);
+    damageCreature(other(defenderSide), attackerCard, trap.counter.value, defenderSide);
+    return true;
+  }
+
+  /** هل عند الخصم فخ بيلغي التعويذة؟ */
+  function triggerSpellCounter(casterSide, spellCard) {
+    const defender = other(casterSide);
+    const trap = counters(defender).find((c) => c && c.counter && c.counter.trigger === 'enemySpell');
+    if (!trap) return false;
+    fireCounter(defender, trap, `تعويذة «${spellCard.name}» اتلغت`);
+    return true;
   }
 
   /* ------------------------------ السحب ------------------------------- */
 
   function draw(side, count) {
     const p = state.players[side];
-    const drawn = [];
+    let drawn = 0;
     for (let i = 0; i < (count || 1); i++) {
       if (p.deck.length === 0) {
-        addLog(`${who(side)}: مفيش أوراق للسحب.`, side);
-        finish(other(side));
-        return drawn;
+        log(`${who(side)}: مفيش أوراق — ${RULES.fatigue} ضرر إجهاد.`, side);
+        damageHero(side, RULES.fatigue);
+        continue;
       }
-      drawn.push(p.deck.pop());
-      p.hand.push(drawn[drawn.length - 1]);
+      const card = p.deck.pop();
+      if (p.hand.length >= RULES.handLimit) {
+        log(`${who(side)}: إيده مليانة، الورقة اتحرقت.`, side);
+        continue;
+      }
+      p.hand.push(card);
+      drawn += 1;
     }
     return drawn;
   }
 
-  /* -------------------------- قدرات الاستدعاء -------------------------- */
-
-  function triggerSummon(side, card) {
-    const ab = card.ability;
-    if (!ab) return;
-    const p = state.players[side];
-
-    if (ab.kind === 'drawOnSummon') {
-      const drawn = draw(side, ab.value);
-      if (drawn.length) addLog(`${who(side)}: ${card.name} — سحب ${drawn.length} ورقة.`, side);
-    }
-
-    if (ab.kind === 'drawSpellOnSummon') {
-      const index = p.deck.findIndex((c) => c.type === 'spell');
-      if (index === -1) {
-        addLog(`${who(side)}: ${card.name} — مفيش تعاويذ باقية في المجموعة.`, side);
-      } else {
-        const spell = p.deck.splice(index, 1)[0];
-        p.hand.push(spell);
-        addLog(`${who(side)}: ${card.name} — سحب تعويذة «${spell.name}».`, side);
-      }
-    }
-
-    if (ab.kind === 'onSummonDamage') {
-      addLog(`${who(side)}: ${card.name} — ${ab.value} ضرر عند الاستدعاء.`, side);
-      changeLP(other(side), -ab.value);
-    }
-  }
-
-  /* -------------------------- قدرات التدمير --------------------------- */
+  /* --------------------------- لعب الأوراق ---------------------------- */
 
   /**
-   * شيل مخلوق من الملعب مع تشغيل قدرته.
-   * بترجّع: 'destroyed' | 'returned' | 'revived' | 'none'
-   * cause = {card: المهاجم, noRetaliate: true}
+   * لعب ورقة من اليد.
+   * target (اختياري): {type:'creature', card, side} أو {type:'hero', side}.
    */
-  function destroyCreature(side, card, cause) {
-    cause = cause || {};
+  function playCard(side, card, target) {
+    if (!canPlay(side, card)) return false;
     const p = state.players[side];
-    const index = p.field.indexOf(card);
-    if (index === -1) return 'none';
-    p.field.splice(index, 1);
+    const foeSide = other(side);
 
-    const ab = card.ability;
-    if (!ab) return 'destroyed';
-
-    if (ab.kind === 'reviveOnce' && !card.revived) {
-      card.revived = true;
-      card.position = 'defence';
-      card.hasAttacked = true;
-      card.changedPositionOnTurn = state.turnNumber;
-      p.field.push(card);
-      addLog(`${who(side)}: ${card.name} يرجع للملعب في وضع الدفاع (قدرته).`, side);
-      return 'revived';
+    // التحقق من الهدف قبل ما نصرف المانا
+    if (card.type === 'spell') {
+      const kind = card.spell.kind;
+      const needsCreature = (kind === 'shield');
+      const needsEnemyCreature = (kind === 'destroy' || kind === 'silence');
+      if (needsCreature && (!target || target.type !== 'creature' || target.side !== side)) return false;
+      if (needsEnemyCreature && (!target || target.type !== 'creature' || target.side !== foeSide)) return false;
+      if (kind === 'damageTarget' && !target) return false;
     }
 
-    if (ab.kind === 'returnToHand') {
-      card.position = 'attack';
-      card.hasAttacked = false;
-      card.summonedOnTurn = 0;
-      p.hand.push(card);
-      addLog(`${who(side)}: ${card.name} يرجع لإيده بدل ما يتدمّر.`, side);
-      return 'returned';
+    p.hand.splice(p.hand.indexOf(card), 1);
+    spendMana(side, card.cost);
+
+    if (card.type === 'creature') {
+      card.summonedTurn = state.turnNumber;
+      p.board.push(card);
+      log(`${who(side)}: نزّل ${card.name} (${card.atk}/${card.hp}) بـ${card.cost} مانا.`, side);
+      if (typeof UI !== 'undefined') UI.render();
+      return true;
     }
 
-    if (ab.kind === 'retaliate' && cause.card && !cause.noRetaliate) {
-      addLog(`${who(side)}: ${card.name} يدمّر ${cause.card.name} قبل ما يتشال.`, side);
-      destroyCreature(other(side), cause.card, { noRetaliate: true });
-      return 'destroyed';
+    if (card.type === 'counter') {
+      p.counters.push(card);
+      log(`${who(side)}: حطّ فخ على وشه لتحت.`, side);
+      if (typeof UI !== 'undefined') UI.render();
+      return true;
     }
 
-    if (ab.kind === 'onDestroyDamage') {
-      addLog(`${who(side)}: ${card.name} — ${ab.value} ضرر وهو بيتدمّر.`, side);
-      changeLP(other(side), -ab.value);
+    // ----------------------------- تعويذة -----------------------------
+    if (triggerSpellCounter(side, card)) {
+      if (typeof UI !== 'undefined') UI.render();
+      return true;
     }
 
-    if (ab.kind === 'onDestroyHeal') {
-      addLog(`${who(side)}: ${card.name} — استرجاع ${ab.value} نقطة حياة.`, side);
-      changeLP(side, ab.value);
-    }
-
-    return 'destroyed';
-  }
-
-  /* --------------------------- حركات اللعب ---------------------------- */
-
-  /** استدعاء مخلوق من اليد إلى الملعب. */
-  function summon(side, card, position) {
-    if (!canSummon(side)) return false;
-    if (!card || card.type !== 'creature') return false;
-    const p = state.players[side];
-    const idx = p.hand.indexOf(card);
-    if (idx === -1) return false;
-
-    p.hand.splice(idx, 1);
-    card.position = position === 'defence' ? 'defence' : 'attack';
-    card.summonedOnTurn = state.turnNumber;
-    card.hasAttacked = false;
-    p.field.push(card);
-    state.flags[side].summoned = true;
-
-    addLog(`${who(side)}: استدعاء ${card.name} — وضع ${card.position === 'attack' ? 'الهجوم' : 'الدفاع'}.`, side);
-    triggerSummon(side, card);
+    resolveSpell(side, card, target);
     if (typeof UI !== 'undefined') UI.render();
     return true;
   }
 
-  /** تفعيل تعويذة من اليد. target = مخلوق (لو التعويذة محتاجة هدف). */
-  function castSpell(side, card, target) {
-    if (!canCast(side)) return false;
-    if (!card || card.type !== 'spell') return false;
-
-    const p = state.players[side];
-    const foe = state.players[other(side)];
-    const idx = p.hand.indexOf(card);
-    if (idx === -1) return false;
-
+  function resolveSpell(side, card, target) {
+    const foeSide = other(side);
     const kind = card.spell.kind;
     const value = card.spell.value;
 
-    if ((kind === 'extraAttack' || kind === 'immune') && (!target || p.field.indexOf(target) === -1)) return false;
-    if (kind === 'destroy' && (!target || foe.field.indexOf(target) === -1)) return false;
-
     switch (kind) {
-      case 'extraAttack':
-        target.extraAttacks += value;
-        if (target.hasAttacked) target.hasAttacked = false;
-        addLog(`${who(side)}: «${card.name}» على ${target.name} — يهجم مرتين.`, side);
+      case 'damageTarget':
+        log(`${who(side)}: «${card.name}» — ${value} ضرر.`, side);
+        damageAny(target, value, side);
         break;
-      case 'immune':
-        target.immune = true;
-        addLog(`${who(side)}: «${card.name}» على ${target.name} — ما يتدمّرش للآخر الدور.`, side);
+      case 'healHero':
+        hero(side).hp = Math.min(hero(side).maxHp, hero(side).hp + value);
+        log(`${who(side)}: «${card.name}» — استرجاع ${value} حياة.`, side);
+        if (typeof UI !== 'undefined') UI.floatNumber(side, value);
         break;
-      case 'damage':
-        addLog(`${who(side)}: «${card.name}» — ${value} ضرر مباشر.`, side);
-        changeLP(other(side), -value);
-        break;
-      case 'heal':
-        addLog(`${who(side)}: «${card.name}» — استرجاع ${value} نقطة حياة.`, side);
-        changeLP(side, value);
-        break;
-      case 'destroy':
-        if (target.immune) {
-          addLog(`${who(side)}: «${card.name}» ما أثّرش — ${target.name} عليه درع.`, side);
-        } else {
-          addLog(`${who(side)}: «${card.name}» يدمّر ${target.name}.`, side);
-          destroyCreature(other(side), target, {});
-        }
+      case 'shield':
+        target.card.shieldUp = true;
+        if (target.card.keywords.indexOf('shield') === -1) target.card.keywords.push('shield');
+        log(`${who(side)}: «${card.name}» على ${target.card.name}.`, side);
         break;
       case 'draw': {
-        const drawn = draw(side, value);
-        addLog(`${who(side)}: «${card.name}» — سحب ${drawn.length} ورقة.`, side);
+        const n = draw(side, value);
+        log(`${who(side)}: «${card.name}» — سحب ${n} ورقة.`, side);
+        break;
+      }
+      case 'storm': {
+        const targets = board(foeSide).slice();
+        log(`${who(side)}: «${card.name}» — ${value} ضرر لكل مخلوقات الخصم.`, side);
+        targets.forEach((c) => damageCreature(foeSide, c, value, side));
+        break;
+      }
+      case 'destroy':
+        log(`${who(side)}: «${card.name}» يدمّر ${target.card.name}.`, side);
+        destroyCreature(foeSide, target.card);
+        break;
+      case 'silence':
+        silenceCreature(target.card);
+        log(`${who(side)}: «${card.name}» على ${target.card.name}.`, side);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** إلغاء قدرات المخلوق وكلماته المفتاحية. */
+  function silenceCreature(card) {
+    card.silenced = true;
+    card.keywords = [];
+    card.shieldUp = false;
+  }
+
+  /* ----------------------------- الهجوم ------------------------------- */
+
+  /**
+   * هجوم مخلوق على مخلوق أو على البطل.
+   * target: {type:'creature', card, side} أو {type:'hero', side}.
+   */
+  function attack(side, attacker, target) {
+    if (!canAttack(side, attacker)) return false;
+    if (!target) return false;
+
+    const foeSide = other(side);
+    attacker.hasAttacked = true;
+
+    // ------------------------- هجوم على البطل -------------------------
+    if (target.type === 'hero') {
+      if (target.side !== foeSide) return false;
+      const trapped = triggerAttackHeroCounter(foeSide, attacker);
+      if (board(side).indexOf(attacker) === -1) {
+        // مات من الفخ قبل ما يضرب
+        if (typeof UI !== 'undefined') UI.render();
+        return true;
+      }
+      log(`${who(side)}: ${attacker.name} يهجم على البطل — ${attacker.atk} ضرر${trapped ? ' (فخ)' : ''}.`, side);
+      damageHero(foeSide, attacker.atk);
+      if (hasKeyword(attacker, 'vampirism')) {
+        hero(side).hp = Math.min(hero(side).maxHp, hero(side).hp + attacker.atk);
+        log(`${who(side)}: امتصاص — استرجاع ${attacker.atk} حياة.`, side);
+      }
+      if (typeof UI !== 'undefined') UI.render();
+      return true;
+    }
+
+    // ----------------------- هجوم على مخلوق ------------------------
+    const defender = target.card;
+    if (target.side !== foeSide || board(foeSide).indexOf(defender) === -1) return false;
+
+    const defenderBoard = board(foeSide);
+    const index = defenderBoard.indexOf(defender);
+    const dmgToDefender = attacker.atk;
+    const dmgToAttacker = defender.atk;
+
+    log(`${who(side)}: ${attacker.name} (${attacker.atk}/${attacker.hp}) يهجم على ${defender.name} (${defender.atk}/${defender.hp}).`, side);
+
+    // «اختراق»: ضرر للمخلوقين اللي جنب الهدف
+    if (hasKeyword(attacker, 'cleave')) {
+      const neighbours = [defenderBoard[index - 1], defenderBoard[index + 1]].filter(Boolean);
+      neighbours.forEach((n) => {
+        log(`${who(side)}: اختراق — ${attacker.name} يضرب ${n.name} كمان.`, side);
+        damageCreature(foeSide, n, attacker.atk, side);
+      });
+    }
+
+    const appliedToDefender = damageCreature(foeSide, defender, dmgToDefender, side);
+    damageCreature(side, attacker, dmgToAttacker, foeSide);
+
+    if (hasKeyword(attacker, 'vampirism') && appliedToDefender > 0) {
+      hero(side).hp = Math.min(hero(side).maxHp, hero(side).hp + appliedToDefender);
+      log(`${who(side)}: امتصاص — استرجاع ${appliedToDefender} حياة.`, side);
+    }
+
+    // «صمت»: بيلغي قدرات اللي بيضربه
+    if (hasKeyword(attacker, 'silence') && board(foeSide).indexOf(defender) !== -1) {
+      silenceCreature(defender);
+      log(`${who(side)}: صمت — قدرات ${defender.name} اتلغت.`, side);
+    }
+
+    if (typeof UI !== 'undefined') UI.render();
+    return true;
+  }
+
+  /** هل المخلوق عنده كلمة مفتاحية شغالة؟ */
+  function hasKeyword(card, key) {
+    return !card.silenced && card.keywords.indexOf(key) !== -1;
+  }
+
+  /* ------------------------ قدرات المخلوقات --------------------------- */
+
+  function useSkill(side, card, target) {
+    if (!canUseSkill(side, card)) return false;
+    const skill = card.skill;
+    const foeSide = other(side);
+
+    // تحقق من الهدف
+    if (skill.kind === 'damage' && (!target || target.type !== 'creature')) return false;
+    if (skill.kind === 'buff' && (!target || target.type !== 'creature' || target.side !== side || target.card === card)) return false;
+    if (skill.kind === 'heal' && !target) return false;
+
+    spendMana(side, skill.cost);
+    card.skillUsedTurn = state.turnNumber;
+
+    switch (skill.kind) {
+      case 'damage':
+        log(`${who(side)}: ${card.name} — «${skill.name}» ${skill.value} ضرر على ${target.card.name}.`, side);
+        damageAny(target, skill.value, side);
+        break;
+      case 'heal':
+        if (target.type === 'hero') {
+          const h = hero(target.side);
+          h.hp = Math.min(h.maxHp, h.hp + skill.value);
+          if (typeof UI !== 'undefined') UI.floatNumber(target.side, skill.value);
+        } else {
+          target.card.hp = Math.min(target.card.maxHp, target.card.hp + skill.value);
+          if (typeof UI !== 'undefined') UI.floatCreature(target.card, skill.value);
+        }
+        log(`${who(side)}: ${card.name} — «${skill.name}» استرجاع ${skill.value} حياة.`, side);
+        break;
+      case 'buff':
+        target.card.atk += skill.value || 0;
+        target.card.hp += skill.value2 || 0;
+        target.card.maxHp += skill.value2 || 0;
+        log(`${who(side)}: ${card.name} — «${skill.name}» على ${target.card.name} (+${skill.value || 0}/+${skill.value2 || 0}).`, side);
+        break;
+      case 'draw': {
+        const n = draw(side, skill.value);
+        log(`${who(side)}: ${card.name} — «${skill.name}» سحب ${n} ورقة.`, side);
+        break;
+      }
+      case 'sacrifice': {
+        const h = hero(side);
+        h.hp = Math.min(h.maxHp, h.hp + skill.value);
+        log(`${who(side)}: ${card.name} اتضحّى بيه — استرجاع ${skill.value} حياة.`, side);
+        destroyCreature(side, card);
+        if (typeof UI !== 'undefined') UI.floatNumber(side, skill.value);
         break;
       }
       default:
-        return false;
+        break;
     }
 
-    p.hand.splice(idx, 1);
-    state.flags[side].cast = true;
     if (typeof UI !== 'undefined') UI.render();
     return true;
   }
 
-  /** استهلاك هجوم إضافي لو المخلوق عليه «سيف النور». */
-  function consumeAttack(card) {
-    card.hasAttacked = true;
-    if (card.extraAttacks > 0) {
-      card.extraAttacks -= 1;
-      card.hasAttacked = false;
-    }
-  }
+  /* -------------------------- قدرة البطل ----------------------------- */
 
-  /**
-   * هجوم مخلوق.
-   * target = null يعني هجوم مباشر (مسموح بس لو ملعب الخصم فاضي).
-   */
-  function attack(side, attacker, target) {
-    if (state.over || state.turn !== side) return false;
-    if (!canAttack(side, attacker)) return false;
-
+  function useHeroPower(side, target) {
+    if (!canUsePower(side)) return false;
+    const power = hero(side).power;
     const foeSide = other(side);
-    const foe = state.players[foeSide];
 
-    if (!target && foe.field.length > 0) return false;
-    if (target && foe.field.indexOf(target) === -1) return false;
+    if (power.kind === 'damage' && !target) return false;
+    if (power.kind === 'summon' && board(side).length >= RULES.boardLimit) return false;
 
-    consumeAttack(attacker);
+    spendMana(side, power.cost);
+    state.players[side].powerUsed = true;
 
-    // 1) قدرة «عند الهجوم»: ضرر مباشر قبل القتال
-    const ab = attacker.ability;
-    if (ab && ab.kind === 'onAttackDamage') {
-      addLog(`${who(side)}: ${attacker.name} — ${ab.value} ضرر مباشر قبل القتال.`, side);
-      changeLP(foeSide, -ab.value);
-      if (state.over) { if (typeof UI !== 'undefined') UI.render(); return true; }
-    }
-
-    // 2) هجوم مباشر على نقاط الحياة
-    if (!target) {
-      addLog(`${who(side)}: ${attacker.name} يهجم مباشرة — ${attacker.atk} ضرر.`, side);
-      changeLP(foeSide, -attacker.atk);
-      if (typeof UI !== 'undefined') UI.render();
-      return true;
-    }
-
-    // 3) مخلوق ضد مخلوق
-    const isDefence = target.position === 'defence';
-    const targetValue = defenceValue(target);
-    const diff = attacker.atk - targetValue;
-
-    if (target.immune) {
-      addLog(`${who(side)}: ${attacker.name} يهجم على ${target.name} والدرع بيصدّ الهجوم.`, side);
-      if (typeof UI !== 'undefined') UI.render();
-      return true;
-    }
-
-    if (diff > 0) {
-      const result = destroyCreature(foeSide, target, { card: attacker });
-      if (ab && ab.kind === 'growOnKill' && result === 'destroyed') {
-        attacker.atk += ab.value;
-        addLog(`${who(side)}: ${attacker.name} يكبر — هجومه بقى ${attacker.atk}.`, side);
-      }
-      if (isDefence) {
-        addLog(`${who(side)}: ${attacker.name} (${attacker.atk}) يدمّر ${target.name} المدافع (${targetValue}).`, side);
-      } else {
-        addLog(`${who(side)}: ${attacker.name} (${attacker.atk}) يدمّر ${target.name} (${targetValue}) — ${diff} ضرر.`, side);
-        changeLP(foeSide, -diff);
-      }
-    } else if (diff === 0) {
-      addLog(`${who(side)}: ${attacker.name} و${target.name} اتدمّروا (${attacker.atk} = ${targetValue}).`, side);
-      destroyCreature(foeSide, target, { card: attacker });
-      if (!attacker.immune) destroyCreature(side, attacker, { card: target });
-    } else {
-      addLog(`${who(side)}: ${attacker.name} (${attacker.atk}) ارتد عن ${target.name} (${targetValue}).`, side);
-      if (attacker.immune) {
-        addLog(`${who(side)}: الدرع حمى ${attacker.name} من التدمير.`, side);
-      } else {
-        destroyCreature(side, attacker, { card: target });
-        if (!isDefence) changeLP(side, -Math.abs(diff));
-      }
+    if (power.kind === 'damage') {
+      log(`${who(side)}: قدرة البطل «${power.name}» — ${power.value} ضرر.`, side);
+      damageAny(target, power.value, side);
+    } else if (power.kind === 'summon') {
+      const token = makeCard(power.tokenId);
+      token.summonedTurn = state.turnNumber;
+      board(side).push(token);
+      log(`${who(side)}: قدرة البطل «${power.name}» — نزّل ${token.name}.`, side);
     }
 
     if (typeof UI !== 'undefined') UI.render();
     return true;
   }
 
-  /** تحويل وضع المخلوق (هجوم <-> دفاع). */
-  function changePosition(side, card, position) {
-    if (!canChangePosition(side, card)) return false;
-    if (card.position === position) return false;
-    card.position = position;
-    card.changedPositionOnTurn = state.turnNumber;
-    addLog(`${who(side)}: ${card.name} بقى في وضع ${position === 'attack' ? 'الهجوم' : 'الدفاع'}.`, side);
-    if (typeof UI !== 'undefined') UI.render();
-    return true;
-  }
+  /* ---------------------------- الأدوار ------------------------------- */
 
-  /* ---------------------------- إدارة الأدوار --------------------------- */
-
-  /** بداية دور: تصفير الأعلام + سحب ورقة. */
   function beginTurn(side) {
     if (state.over) return;
+    const p = state.players[side];
     state.turn = side;
-    state.flags[side].summoned = false;
-    state.flags[side].cast = false;
+    p.maxMana = Math.min(RULES.maxMana, p.maxMana + 1);
+    p.mana = p.maxMana;
+    p.powerUsed = false;
+    p.board.forEach((c) => { c.hasAttacked = false; });
+    p.counters.forEach((c) => { /* الفخاخ بتفضل زي ما هي */ });
 
-    state.players[side].field.forEach((c) => {
-      c.hasAttacked = false;
-      c.immune = false;         // الدرع بينتهي مع بداية دور صاحبه
-      c.extraAttacks = 0;       // الهجمات الإضافية بتتصفّر
-    });
-
-    addLog(`— دور ${who(side)} —`, 'sys');
+    log(`— دور ${who(side)} (${p.mana} مانا) —`, 'sys');
     draw(side, RULES.drawPerTurn);
     if (state.over) {
       if (typeof UI !== 'undefined') UI.render();
@@ -446,20 +535,25 @@ const Engine = (function () {
     if (side === 'opp' && !state.over) {
       state.busy = true;
       if (typeof UI !== 'undefined') UI.render();
-      setTimeout(function () {
-        AI.takeTurn(Engine, 'opp');
-      }, 500);
+      setTimeout(function () { AI.takeTurn(Engine, 'opp'); }, 600);
     } else {
       state.busy = false;
     }
   }
 
-  /** إنهاء الدور الحالي. */
   function endTurn(side) {
     if (state.over || state.turn !== side) return false;
     state.turnNumber += 1;
     beginTurn(other(side));
     return true;
+  }
+
+  function finish(winner) {
+    if (state.over) return;
+    state.over = true;
+    state.winner = winner;
+    log(winner === 'me' ? '🎉 كسبت المبارزة!' : '💀 خسرت المبارزة.', winner);
+    if (typeof UI !== 'undefined') UI.showResult(winner);
   }
 
   /* ------------------------------ البدء ------------------------------ */
@@ -472,19 +566,23 @@ const Engine = (function () {
     state.winner = null;
     state.busy = false;
     state.log = [];
-    state.flags = { me: { summoned: false, cast: false }, opp: { summoned: false, cast: false } };
 
     ['me', 'opp'].forEach(function (side) {
-      state.players[side].lp = RULES.lifePoints;
-      state.players[side].deck = buildDeck();
-      state.players[side].hand = [];
-      state.players[side].field = [];
+      const p = state.players[side];
+      p.hero = { name: HEROES[side].name, art: HEROES[side].art, hp: RULES.heroHp, maxHp: RULES.heroHp, power: Object.assign({}, HEROES[side].power) };
+      p.mana = 0;
+      p.maxMana = 0;
+      p.deck = buildDeck();
+      p.hand = [];
+      p.board = [];
+      p.counters = [];
+      p.powerUsed = false;
     });
 
-    draw('me', RULES.handSize);
-    draw('opp', RULES.handSize);
+    draw('me', RULES.handStartMe);
+    draw('opp', RULES.handStartOpp);
 
-    addLog('بدأت المبارزة! كل لاعب عنده ' + RULES.lifePoints + ' نقطة حياة.', 'sys');
+    log('بدأت المبارزة! عندك 30 حياة ومانا بتزيد كل دور.', 'sys');
     beginTurn('me');
   }
 
@@ -493,236 +591,307 @@ const Engine = (function () {
   return {
     state: state,
     other: other,
-    lp: lp,
-    field: field,
+    who: who,
+    hero: hero,
+    board: board,
     hand: hand,
+    counters: counters,
+    mana: mana,
+    maxMana: maxMana,
     deckCount: deckCount,
     isOver: isOver,
     currentTurn: currentTurn,
-    canSummon: canSummon,
-    canCast: canCast,
+    canPlay: canPlay,
     canAttack: canAttack,
-    canChangePosition: canChangePosition,
-    defenceValue: defenceValue,
-    summon: summon,
-    castSpell: castSpell,
+    canUseSkill: canUseSkill,
+    canUsePower: canUsePower,
+    hasKeyword: hasKeyword,
+    playCard: playCard,
     attack: attack,
-    changePosition: changePosition,
+    useSkill: useSkill,
+    useHeroPower: useHeroPower,
     endTurn: endTurn,
     start: start,
-    addLog: addLog
+    log: log
   };
 })();
 
 /* ==========================================================================
    الجزء الثاني: الواجهة
    --------------------------------------------------------------------------
-   كل الرسم بيتم من الحالة (state) — مفيش تعديل مباشر على الـ DOM من برّه.
-   أي حركة بتمر على المحرّك، والمحرّك بينادي UI.render() بعدها.
+   كل الرسم من الحالة (state). أي حركة بتمر على المحرّك، والمحرّك بينادي
+   UI.render() بعدها. مفيش تعديل مباشر على الـ DOM من برّه.
    ========================================================================== */
 
 const UI = (function () {
-  const el = {};            // عناصر الصفحة (بتتجاب مرة واحدة في init)
-  let selection = null;     // {kind:'hand'|'field', card}
-  let pending = null;       // {kind:'attack', attacker} أو {kind:'spell', card, need}
+  const el = {};
+  let selection = null;   // {kind:'hand'|'board', card}
+  let pending = null;     // {kind, card, attacker, need}
   let toastTimer = null;
 
   const $ = (id) => document.getElementById(id);
 
-  /* لون شارة القدرة حسب توقيتها */
-  const ABILITY_GROUP = {
-    drawOnSummon: 'summon',
-    drawSpellOnSummon: 'summon',
-    onSummonDamage: 'summon',
-    onAttackDamage: 'attack',
-    growOnKill: 'attack',
-    rush: 'attack',
-    returnToHand: 'destroy',
-    retaliate: 'destroy',
-    onDestroyDamage: 'destroy',
-    onDestroyHeal: 'destroy',
-    reviveOnce: 'destroy',
-    stalwart: 'passive'
-  };
-
-  /* ------------------------------ الأدوات ------------------------------ */
+  /* ------------------------------ أدوات ------------------------------- */
 
   function toast(text) {
     el.toast.textContent = text;
     el.toast.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.toast.classList.remove('show'), 1800);
+    toastTimer = setTimeout(() => el.toast.classList.remove('show'), 1900);
   }
 
-  /** رقم طاير فوق شريط اللاعب (ضرر أو شفاء). */
-  function floatNumber(side, amount) {
-    if (!amount) return;
-    const anchor = side === 'me' ? el.myRow : el.oppRow;
-    if (!anchor) return;
-    const r = anchor.getBoundingClientRect();
+  function flashCounter(name) {
+    toast('الفخ اشتغل: ' + name);
+  }
+
+  function floater(targetEl, text, kind) {
+    if (!targetEl) return;
+    const r = targetEl.getBoundingClientRect();
     const a = el.app.getBoundingClientRect();
     const div = document.createElement('div');
-    div.className = 'floater' + (amount > 0 ? ' heal' : '');
-    div.textContent = (amount > 0 ? '+' : '') + amount;
+    div.className = 'floater' + (kind === 'heal' ? ' heal' : '');
+    div.textContent = text;
     div.style.left = Math.round(r.left - a.left + r.width / 2 - 12) + 'px';
     div.style.top = Math.round(r.top - a.top - 4) + 'px';
     el.fx.appendChild(div);
     setTimeout(() => div.remove(), 1100);
   }
 
-  /* ------------------------------ رسم ورقة ----------------------------- */
+  function floatNumber(side, amount) {
+    const row = side === 'me' ? el.myHero : el.oppHero;
+    floater(row, (amount > 0 ? '+' : '') + amount, amount > 0 ? 'heal' : 'dmg');
+  }
 
-  function buildCard(card, opts) {
-    opts = opts || {};
+  function floatCreature(card, amount) {
+    const node = document.querySelector('[data-uid="' + card.uid + '"]');
+    floater(node, (amount > 0 ? '+' : '') + amount, amount > 0 ? 'heal' : 'dmg');
+  }
+
+  /* ----------------------------- رسم ورقة ----------------------------- */
+
+  function keywordLine(card) {
+    if (card.silenced) return 'مصمت';
+    if (card.skill) return card.skill.name + ' (' + card.skill.cost + ')';
+    if (card.keywords.length) return card.keywords.map((k) => KEYWORDS[k].name).join(' · ');
+    return '';
+  }
+
+  function buildBoardCard(card, side) {
     const div = document.createElement('div');
-    div.className = 'card ' + card.type;
+    div.className = 'bcard' + (card.silenced ? ' silenced' : '');
     div.dataset.uid = card.uid;
     div.setAttribute('role', 'button');
 
-    if (card.type === 'creature') {
-      if (card.position === 'defence') div.classList.add('defence');
-      if (card.immune) div.classList.add('immune');
-      const abilityText = card.ability ? '، ' + card.ability.short : '';
-      div.setAttribute('aria-label', `${card.name}، هجوم ${card.atk}، دفاع ${card.def}${abilityText}`);
-    } else {
-      div.setAttribute('aria-label', `${card.name}، تعويذة: ${card.spell.text}`);
-    }
+    if (selectedCard() === card) div.classList.add('selected');
+    if (isTargetable(side)) div.classList.add('targetable');
+    if (side === 'me' && Engine.canAttack('me', card)) div.classList.add('can-attack');
+    if (side === 'me' && Engine.canUseSkill('me', card)) div.classList.add('has-skill');
 
-    if (opts.selected) div.classList.add('selected');
-    if (opts.targetable) div.classList.add('targetable');
-    if (opts.playable) div.classList.add('playable');
-    if (opts.used) div.classList.add('used');
-
-    if (card.type === 'creature') {
-      const stars = document.createElement('div');
-      stars.className = 'stars';
-      stars.textContent = '★'.repeat(Math.min(card.stars, 5));
-      div.appendChild(stars);
-    } else {
-      const badge = document.createElement('div');
-      badge.className = 'stars';
-      badge.textContent = 'تعويذة';
-      div.appendChild(badge);
-    }
+    const top = document.createElement('div');
+    top.className = 'bcard-top';
+    const atk = document.createElement('span');
+    atk.className = 'atk';
+    atk.textContent = card.atk;
+    const hp = document.createElement('span');
+    hp.className = 'hp' + (card.hp < card.maxHp ? ' hurt' : '');
+    hp.textContent = card.hp;
+    top.appendChild(atk);
+    top.appendChild(hp);
+    div.appendChild(top);
 
     const art = document.createElement('div');
-    art.className = 'art';
+    art.className = 'bcard-art';
     art.textContent = card.art;
     div.appendChild(art);
 
     const name = document.createElement('div');
-    name.className = 'cname';
+    name.className = 'bcard-name';
     name.textContent = card.name;
     div.appendChild(name);
 
-    // سطر القدرة على وش الورقة: كلمة التوقيت ملوّنة + اللي بتعمله (الشرح الكامل في القواعد)
-    const abilityLine = document.createElement('div');
-    abilityLine.className = 'ability-text';
-    if (card.type === 'creature' && card.ability) {
-      const label = document.createElement('span');
-      label.className = 'ability-label ' + ABILITY_GROUP[card.ability.kind];
-      label.textContent = card.ability.label + ': ';
-      abilityLine.appendChild(label);
-      abilityLine.appendChild(document.createTextNode(card.ability.short));
-    } else if (card.spell) {
-      const label = document.createElement('span');
-      label.className = 'ability-label spell';
-      label.textContent = 'تعويذة: ';
-      abilityLine.appendChild(label);
-      abilityLine.appendChild(document.createTextNode(card.spell.text));
+    const kw = document.createElement('div');
+    kw.className = 'bcard-kw';
+    kw.textContent = keywordLine(card);
+    div.appendChild(kw);
+
+    if (card.shieldUp) {
+      const shield = document.createElement('span');
+      shield.className = 'bcard-shield';
+      shield.textContent = '🛡️';
+      div.appendChild(shield);
     }
-    div.appendChild(abilityLine);
+
+    div.setAttribute('aria-label', card.name + '، هجوم ' + card.atk + '، حياة ' + card.hp + (card.skill ? '، قدرة ' + card.skill.name : ''));
+    return div;
+  }
+
+  function buildHandCard(card) {
+    const playable = Engine.canPlay('me', card);
+    const div = document.createElement('div');
+    div.className = 'hcard type-' + card.type + (playable ? ' playable' : '') + (selectedCard() === card ? ' selected' : '');
+    div.dataset.uid = card.uid;
+    div.setAttribute('role', 'button');
+
+    const cost = document.createElement('span');
+    cost.className = 'hcost';
+    cost.textContent = card.cost;
+    div.appendChild(cost);
+
+    const art = document.createElement('div');
+    art.className = 'hart';
+    art.textContent = card.art;
+    div.appendChild(art);
+
+    const name = document.createElement('div');
+    name.className = 'hname';
+    name.textContent = card.name;
+    div.appendChild(name);
+
+    const line = document.createElement('div');
+    line.className = 'hline';
+    if (card.type === 'creature') line.textContent = keywordLine(card) || 'مخلوق';
+    else if (card.type === 'counter') line.textContent = card.counter.text;
+    else line.textContent = card.spell.text;
+    div.appendChild(line);
 
     if (card.type === 'creature') {
-      if (card.immune) {
-        const shield = document.createElement('div');
-        shield.className = 'badge immune-badge';
-        shield.textContent = '🛡️';
-        div.appendChild(shield);
-      }
-      if (card.position === 'defence') {
-        const badge = document.createElement('div');
-        badge.className = 'badge';
-        badge.textContent = '🛡️';
-        div.appendChild(badge);
-      }
       const stats = document.createElement('div');
-      stats.className = 'stats';
-      const atk = document.createElement('span');
-      atk.className = 'atk';
-      atk.textContent = card.atk;
-      const def = document.createElement('span');
-      def.className = 'def';
-      def.textContent = card.def;
-      stats.appendChild(atk);
-      stats.appendChild(def);
+      stats.className = 'hstats';
+      const a = document.createElement('span');
+      a.className = 'atk';
+      a.textContent = card.atk;
+      const h = document.createElement('span');
+      h.className = 'hp';
+      h.textContent = card.hp;
+      stats.appendChild(a);
+      stats.appendChild(h);
       div.appendChild(stats);
     }
 
+    div.setAttribute('aria-label', card.name + '، تكلفة ' + card.cost);
     return div;
+  }
+
+  function buildTrap(card, side) {
+    const div = document.createElement('div');
+    div.className = 'trap' + (side === 'me' ? ' mine' : '');
+    div.dataset.trapUid = card.uid;
+    if (side === 'me') {
+      div.textContent = '🂠 ' + card.name;
+      div.title = card.counter.text;
+    } else {
+      div.textContent = '🂠 فخ';
+    }
+    return div;
+  }
+
+  /* ---------------------------- حالة الاختيار -------------------------- */
+
+  function selectedCard() {
+    return selection ? selection.card : null;
+  }
+
+  /** هل ده جايبه الهدف دلوقتي؟ */
+  function isTargetable(side) {
+    if (!pending) return false;
+    const need = pending.need;
+    if (need === 'enemyCreature') return side === 'opp';
+    if (need === 'myCreature') return side === 'me';
+    if (need === 'anyCreature' || need === 'any') return true;
+    return false;
+  }
+
+  function heroTargetable(side) {
+    if (!pending) return false;
+    if (pending.need !== 'any' && pending.need !== 'hero') return false;
+    if (pending.kind === 'spell' || pending.kind === 'power') return side === 'opp';
+    if (pending.kind === 'skill') return true;
+    return false;
   }
 
   /* ------------------------------ الرسم ------------------------------ */
 
-  function renderPlayerRow(side) {
+  function renderHero(side) {
     const p = Engine.state.players[side];
-    const pct = Math.max(0, Math.min(100, (p.lp / RULES.lifePoints) * 100));
-    const row = side === 'me' ? el.myRow : el.oppRow;
-    row.querySelector('.lp-value').textContent = p.lp;
-    const bar = row.querySelector('.lp-bar');
+    const row = side === 'me' ? el.myHero : el.oppHero;
+    const pct = Math.max(0, Math.min(100, (p.hero.hp / p.hero.maxHp) * 100));
+
+    row.querySelector('.hero-art').textContent = p.hero.art;
+    row.querySelector('.hero-name').textContent = p.hero.name;
+    row.querySelector('.hp-num').textContent = p.hero.hp;
+    const bar = row.querySelector('.hpbar');
     bar.classList.toggle('low', pct <= 35);
-    bar.firstElementChild.style.width = pct + '%';
-    row.querySelector('.pile-hand').textContent = '🖐️ ' + p.hand.length;
-    row.querySelector('.pile-deck').textContent = '🂠 ' + p.deck.length;
+    bar.querySelector('i').style.width = pct + '%';
+    const handPile = row.querySelector('.pile-hand');
+    if (handPile) handPile.textContent = '🖐️ ' + p.hand.length;
+    const deckPile = row.querySelector('.pile-deck');
+    if (deckPile) deckPile.textContent = '🂠 ' + p.deck.length;
+
+    // حبات المانا
+    const pips = row.querySelector('.mana-pips');
+    pips.textContent = '';
+    for (let i = 0; i < p.maxMana; i++) {
+      const pip = document.createElement('span');
+      pip.className = 'pip' + (i < p.mana ? ' full' : '');
+      pips.appendChild(pip);
+    }
+    if (p.maxMana === 0) {
+      const pip = document.createElement('span');
+      pip.className = 'pip';
+      pips.appendChild(pip);
+    }
+
+    row.classList.toggle('targetable-hero', heroTargetable(side));
   }
 
-  function renderField(side) {
-    const wrap = side === 'me' ? el.myField : el.oppField;
-    wrap.textContent = '';
-    const cards = Engine.field(side);
-    const myTurn = Engine.currentTurn() === 'me';
-
-    for (let i = 0; i < RULES.fieldLimit; i++) {
-      const slot = document.createElement('div');
-      slot.className = 'slot';
-      const card = cards[i];
-      if (!card) {
-        slot.classList.add('empty');
-      } else {
-        const isSelected = selection && selection.kind === 'field' && selection.card.uid === card.uid;
-        const isTarget = !!pending && pending.need === side;
-        slot.appendChild(buildCard(card, {
-          selected: isSelected,
-          targetable: !!isTarget,
-          used: side === 'me' && myTurn && card.type === 'creature' && card.hasAttacked
-        }));
+  function renderBoards() {
+    ['me', 'opp'].forEach(function (side) {
+      const wrap = side === 'me' ? el.myBoard : el.oppBoard;
+      wrap.textContent = '';
+      const cards = Engine.board(side);
+      for (let i = 0; i < RULES.boardLimit; i++) {
+        const slot = document.createElement('div');
+        slot.className = 'bslot';
+        if (cards[i]) slot.appendChild(buildBoardCard(cards[i], side));
+        else slot.classList.add('empty');
+        wrap.appendChild(slot);
       }
-      wrap.appendChild(slot);
-    }
+
+      const cwrap = side === 'me' ? el.myCounters : el.oppCounters;
+      cwrap.textContent = '';
+      Engine.counters(side).forEach(function (card) {
+        cwrap.appendChild(buildTrap(card, side));
+      });
+      for (let i = Engine.counters(side).length; i < RULES.counterLimit; i++) {
+        const empty = document.createElement('div');
+        empty.className = 'trap empty';
+        empty.textContent = '—';
+        cwrap.appendChild(empty);
+      }
+    });
   }
 
   function renderHand() {
     el.hand.textContent = '';
     Engine.hand('me').forEach(function (card) {
-      const playable = (card.type === 'creature' && Engine.canSummon('me')) ||
-                       (card.type === 'spell' && Engine.canCast('me'));
-      const selected = selection && selection.kind === 'hand' && selection.card.uid === card.uid;
-      el.hand.appendChild(buildCard(card, { playable: playable, selected: selected }));
+      el.hand.appendChild(buildHandCard(card));
     });
   }
 
   function renderStatus() {
     const over = Engine.isOver();
     const myTurn = Engine.currentTurn() === 'me';
-    const pill = el.turnPill;
-    pill.textContent = over ? 'انتهت' : (myTurn ? 'دورك' : 'دور الخصم');
-    pill.classList.toggle('opp', !myTurn);
-
+    el.turnPill.textContent = over ? 'انتهت' : (myTurn ? 'دورك' : 'دور الخصم');
+    el.turnPill.classList.toggle('opp', !myTurn);
     const last = Engine.state.log[Engine.state.log.length - 1];
     el.ticker.textContent = last ? last.text : 'ابدأ المبارزة';
-
-    // أزرار أعلى الشاشة
     el.endTurnBtn.disabled = !myTurn || over;
+
+    // زر قدرة البطل
+    const power = Engine.hero('me').power;
+    el.powerBtn.textContent = power.name + ' (' + power.cost + ')';
+    el.powerBtn.disabled = !Engine.canUsePower('me');
+    el.powerBtn.classList.toggle('ready', Engine.canUsePower('me'));
   }
 
   function button(label, cls, onClick, disabled) {
@@ -732,6 +901,26 @@ const UI = (function () {
     b.disabled = !!disabled;
     b.addEventListener('click', onClick);
     return b;
+  }
+
+  function cardInfoLine(bar, card) {
+    const info = document.createElement('div');
+    info.className = 'card-info';
+    const strong = document.createElement('b');
+    strong.textContent = card.name + ' (' + card.cost + ' مانا): ';
+    info.appendChild(strong);
+    const parts = [];
+    if (card.type === 'creature') {
+      parts.push('مخلوق ' + card.atk + '/' + card.hp);
+      if (card.keywords.length) parts.push(card.keywords.map((k) => KEYWORDS[k].name + ' — ' + KEYWORDS[k].text).join(' '));
+      if (card.skill) parts.push('قدرة «' + card.skill.name + '»: ' + card.skill.text);
+    } else if (card.type === 'spell') {
+      parts.push(card.spell.text);
+    } else {
+      parts.push('فخ: ' + card.counter.text);
+    }
+    info.appendChild(document.createTextNode(parts.join(' • ')));
+    bar.appendChild(info);
   }
 
   function renderActions() {
@@ -753,150 +942,98 @@ const UI = (function () {
       return;
     }
 
-    // لو فيه ورقة مختارة، اعرض قدرتها كاملة قبل الأزرار
-    if (selection && selection.card) {
-      const picked = selection.card;
-      const full = picked.type === 'creature'
-        ? (picked.ability ? picked.ability.text : '')
-        : (picked.spell ? picked.spell.text : picked.text);
-      const info = document.createElement('div');
-      info.className = 'card-info';
-      const strong = document.createElement('b');
-      strong.textContent = picked.name + ': ';
-      info.appendChild(strong);
-      info.appendChild(document.createTextNode(full));
-      bar.appendChild(info);
-    }
-
     // في وضع اختيار هدف
     if (pending) {
       const hint = document.createElement('div');
       hint.className = 'hint';
-      if (pending.kind === 'attack') {
-        hint.textContent = Engine.field('opp').length
-          ? 'اختار مخلوق الخصم اللي تهجم عليه.'
-          : 'ملعب الخصم فاضي — اضرب مباشرة.';
-      } else {
-        hint.textContent = pending.need === 'me'
-          ? 'اختار مخلوق من مخلوقاتك.'
-          : 'اختار مخلوق من مخلوقات الخصم.';
-      }
+      const names = { enemyCreature: 'اختار مخلوق من الخصم.', myCreature: 'اختار مخلوق من مخلوقاتك.', anyCreature: 'اختار مخلوق.', any: 'اختار مخلوق أو بطل الخصم.', hero: 'اختار بطل.' };
+      hint.textContent = names[pending.need] || 'اختار هدف.';
       bar.appendChild(hint);
-
-      if (pending.kind === 'attack' && Engine.field('opp').length === 0) {
-        bar.appendChild(button('هجوم مباشر', 'danger', function () {
-          const attacker = pending.attacker;
-          pending = null;
-          selection = null;
-          Engine.attack('me', attacker, null);
-        }));
-      }
-
-      bar.appendChild(button('إلغاء', 'ghost', function () {
-        pending = null;
-        render();
-      }));
+      bar.appendChild(button('إلغاء', 'ghost', function () { pending = null; render(); }));
       return;
     }
 
-    // ورقة مختارة من اليد
     if (selection && selection.kind === 'hand') {
       const card = selection.card;
+      cardInfoLine(bar, card);
 
-      if (card.type === 'creature') {
-        const canSummon = Engine.canSummon('me');
-        const full = Engine.field('me').length >= RULES.fieldLimit;
-        bar.appendChild(button('استدعاء هجوم', 'primary', function () {
-          if (Engine.summon('me', card, 'attack')) { selection = null; }
-          render();
-        }, !canSummon));
-        bar.appendChild(button('استدعاء دفاع', '', function () {
-          if (Engine.summon('me', card, 'defence')) { selection = null; }
-          render();
-        }, !canSummon));
-        if (!canSummon) {
-          const hint = document.createElement('div');
-          hint.className = 'hint';
-          hint.textContent = full ? 'ملعبك مليان (٣ مخلوقات).' : 'استدعيت مخلوق خلاص في الدور ده.';
-          bar.appendChild(hint);
-        }
-      } else {
-        bar.appendChild(button('تفعيل التعويذة', 'primary', function () {
-          const kind = card.spell.kind;
-          if (kind === 'buff_atk' || kind === 'buff_def') {
-            if (Engine.field('me').length === 0) { toast('محتاج مخلوق في ملعبك الأول'); return; }
-            pending = { kind: 'spell', card: card, need: 'me' };
-            selection = null;
-            render();
-          } else if (kind === 'destroy') {
-            if (Engine.field('opp').length === 0) { toast('ملعب الخصم فاضي'); return; }
-            pending = { kind: 'spell', card: card, need: 'opp' };
-            selection = null;
-            render();
-          } else {
-            if (Engine.castSpell('me', card, null)) { selection = null; }
-            render();
-          }
-        }, !Engine.canCast('me')));
-
-        if (!Engine.canCast('me')) {
-          const hint = document.createElement('div');
-          hint.className = 'hint';
-          hint.textContent = 'لعبت تعويذة خلاص في الدور ده.';
-          bar.appendChild(hint);
-        }
+      const playable = Engine.canPlay('me', card);
+      let need = null;
+      if (card.type === 'spell') {
+        const k = card.spell.kind;
+        if (k === 'shield') need = 'myCreature';
+        else if (k === 'destroy' || k === 'silence') need = 'enemyCreature';
+        else if (k === 'damageTarget') need = 'any';
       }
 
-      bar.appendChild(button('إلغاء', 'ghost', function () {
-        selection = null;
-        render();
-      }));
+      bar.appendChild(button('لعب (' + card.cost + ' مانا)', 'primary', function () {
+        if (need) {
+          pending = { kind: 'spell', card: card, need: need };
+          selection = null;
+          render();
+        } else if (Engine.playCard('me', card, null)) {
+          selection = null;
+          render();
+        }
+      }, !playable));
+
+      if (!playable) {
+        const why = document.createElement('div');
+        why.className = 'hint';
+        why.textContent = Engine.mana('me') < card.cost
+          ? 'مانا مش كفاية (' + Engine.mana('me') + '/' + card.cost + ').'
+          : (card.type === 'creature' ? 'ملعبك مليان (4 مخلوقات).' : 'عندك فخاخ كفاية (2).');
+        bar.appendChild(why);
+      }
+
+      bar.appendChild(button('إلغاء', 'ghost', function () { selection = null; render(); }));
       return;
     }
 
-    // مخلوق مختار من الملعب
-    if (selection && selection.kind === 'field') {
+    if (selection && selection.kind === 'board') {
       const card = selection.card;
-      const canAttack = Engine.canAttack('me', card);
-      bar.appendChild(button('هجوم', 'danger', function () {
-        pending = { kind: 'attack', attacker: card, need: 'opp' };
+      const mine = Engine.board('me').indexOf(card) !== -1;
+
+      if (!mine) {
+        toast('ده مخلوق الخصم.');
         selection = null;
         render();
-      }, !canAttack));
-
-      const otherPos = card.position === 'attack' ? 'defence' : 'attack';
-      bar.appendChild(button(otherPos === 'attack' ? 'حوّل للهجوم' : 'حوّل للدفاع', '', function () {
-        Engine.changePosition('me', card, otherPos);
-        selection = null;
-        render();
-      }, !Engine.canChangePosition('me', card)));
-
-      const hint = document.createElement('div');
-      hint.className = 'hint';
-      if (canAttack) {
-        hint.textContent = 'اختار «هجوم» وبعدين اضغط على مخلوق الخصم.';
-      } else if (card.summonedOnTurn === Engine.state.turnNumber) {
-        hint.textContent = 'المخلوق ده اتستدعى الدور ده — يهجم من الدور الجاي.';
-      } else if (card.hasAttacked) {
-        hint.textContent = 'المخلوق ده هجم خلاص في الدور ده.';
-      } else if (card.changedPositionOnTurn === Engine.state.turnNumber) {
-        hint.textContent = 'المخلوق ده غيّر وضعه الدور ده، فمش هيهجم.';
-      } else {
-        hint.textContent = 'المخلوق ده في وضع الدفاع — حوّله للهجوم عشان يهجم.';
+        return;
       }
-      bar.appendChild(hint);
 
-      bar.appendChild(button('إلغاء', 'ghost', function () {
+      cardInfoLine(bar, card);
+
+      bar.appendChild(button('هجوم', 'danger', function () {
+        pending = { kind: 'attack', attacker: card, need: 'any' };
         selection = null;
         render();
-      }));
+      }, !Engine.canAttack('me', card)));
+
+      if (card.skill && !card.silenced) {
+        bar.appendChild(button(card.skill.name + ' (' + card.skill.cost + ')', '', function () {
+          const k = card.skill.kind;
+          let need = 'anyCreature';
+          if (k === 'buff') need = 'myCreature';
+          if (k === 'heal') need = 'any';
+          if (k === 'damage') need = 'anyCreature';
+          if (k === 'draw' || k === 'sacrifice') {
+            if (Engine.useSkill('me', card, k === 'sacrifice' ? null : { type: 'hero', side: 'me' })) { selection = null; }
+            render();
+            return;
+          }
+          pending = { kind: 'skill', card: card, need: need };
+          selection = null;
+          render();
+        }, !Engine.canUseSkill('me', card)));
+      }
+
+      bar.appendChild(button('إلغاء', 'ghost', function () { selection = null; render(); }));
       return;
     }
 
-    // ولا حاجة مختارة
     const hint = document.createElement('div');
     hint.className = 'hint';
-    hint.textContent = 'الكلمة الملوّنة على الورقة (استدعاء / هجوم / تدمير / دائم) هي توقيت القدرة، وبعدها اللي بتعمله. «؟» فيه الشرح الكامل.';
+    hint.textContent = 'دوس على ورقة في إيدك عشان تلعبها، أو على مخلوق في ملعبك عشان يهجم أو يستخدم قدرته.';
     bar.appendChild(hint);
     bar.appendChild(button('إنهاء الدور', 'primary', function () {
       selection = null;
@@ -909,7 +1046,7 @@ const UI = (function () {
     const list = el.logList;
     if (!list) return;
     list.textContent = '';
-    Engine.state.log.slice(-60).forEach(function (entry) {
+    Engine.state.log.slice(-80).forEach(function (entry) {
       const li = document.createElement('li');
       li.className = entry.side;
       li.textContent = entry.text;
@@ -919,14 +1056,12 @@ const UI = (function () {
   }
 
   function render() {
-    renderPlayerRow('me');
-    renderPlayerRow('opp');
-    renderField('me');
-    renderField('opp');
+    renderHero('me');
+    renderHero('opp');
+    renderBoards();
     renderHand();
     renderStatus();
     renderActions();
-    el.busy = Engine.state.busy;
   }
 
   /* ------------------------------ النوافذ ------------------------------ */
@@ -940,15 +1075,12 @@ const UI = (function () {
     el.overlay.textContent = '';
     const box = document.createElement('div');
     box.className = 'dialog';
-
     const h = document.createElement('h2');
     h.textContent = title;
     box.appendChild(h);
-
     const body = document.createElement('div');
     body.innerHTML = bodyHTML;
     box.appendChild(body);
-
     const actions = document.createElement('div');
     actions.className = 'actions';
     (buttons || []).forEach(function (b) {
@@ -958,7 +1090,6 @@ const UI = (function () {
       }));
     });
     box.appendChild(actions);
-
     el.overlay.appendChild(box);
     el.overlay.classList.add('show');
   }
@@ -966,30 +1097,36 @@ const UI = (function () {
   function showResult(winner) {
     const won = winner === 'me';
     setTimeout(function () {
-      dialog(
-        won ? 'كسبت! 🎉' : 'خسرت 💀',
-        won
-          ? '<p>خلصت نقاط حياة الكمبيوتر. لعبة نضيفة.</p>'
-          : '<p>الكمبيوتر خلّص نقاط حياتك. جرّب تاني — غيّر خطتك وحافظ على مخلوقاتك في وضع الدفاع لما تكون متأخر.</p>',
-        [
-          { label: 'مبارزة جديدة', cls: 'primary', onClick: function () { newGame(); } },
-          { label: 'أشوف الملعب', cls: 'ghost', onClick: null }
-        ]
-      );
-    }, 600);
+      dialog(won ? 'كسبت! 🎉' : 'خسرت 💀',
+        won ? '<p>خلصت حياة بطل الكمبيوتر. لعبة نضيفة.</p>'
+            : '<p>الكمبيوتر خلّص حياتك. جرّب تاني — وزّع المانا صح، واستخدم الفخاخ في الوقت المناسب.</p>',
+        [{ label: 'مبارزة جديدة', cls: 'primary', onClick: function () { newGame(); } },
+         { label: 'أشوف الملعب', cls: 'ghost' }]);
+    }, 700);
   }
 
-  /** قائمة كل قدرات الأوراق — بتتبني من cards.js عشان تفضل متزامنة. */
-  function abilityRows() {
+  function keywordRows() {
+    return Object.keys(KEYWORDS).map(function (k) {
+      return '<li><b>' + KEYWORDS[k].icon + ' ' + KEYWORDS[k].name + '</b> — ' + KEYWORDS[k].text + '</li>';
+    }).join('');
+  }
+
+  function cardRows() {
     const rows = [];
     Object.keys(CARDS).forEach(function (id) {
       const c = CARDS[id];
-      if (c.type === 'creature' && c.ability) {
-        rows.push('<li><b>' + c.name + '</b> <span class="tag">' + c.ability.label + '</span> — ' + c.ability.text + '</li>');
+      let detail = '';
+      if (c.type === 'creature') {
+        detail = c.atk + '/' + c.hp;
+        if (c.keywords) detail += ' — ' + c.keywords.map((k) => KEYWORDS[k].name).join('، ');
+        if (c.skill) detail += ' — قدرة «' + c.skill.name + '» (' + c.skill.cost + ' مانا): ' + c.skill.text;
+      } else if (c.type === 'spell') {
+        detail = c.spell.text;
+      } else {
+        detail = 'فخ: ' + c.counter.text;
       }
-      if (c.type === 'spell' && c.spell) {
-        rows.push('<li><b>' + c.name + '</b> <span class="tag spell">تعويذة</span> — ' + c.spell.text + '</li>');
-      }
+      const tag = c.type === 'creature' ? 'مخلوق' : (c.type === 'spell' ? 'تعويذة' : 'فخ');
+      rows.push('<li><b>' + c.name + '</b> <span class="tag">' + tag + ' · ' + c.cost + ' مانا</span> — ' + detail + '</li>');
     });
     return rows.join('');
   }
@@ -997,17 +1134,19 @@ const UI = (function () {
   function showRules() {
     dialog('إزاي تلعب', `
       <ul>
-        <li>كل لاعب عنده <b>${RULES.lifePoints}</b> نقطة حياة، وأول واحد نقاطه توصل صفر يخسر.</li>
-        <li>في بداية دورك بتسحب ورقة، وعندك <b>استدعاء واحد</b> و<b>تعويذة واحدة</b> في الدور.</li>
-        <li>المخلوق اللي بيتستدعى ما يقدرش يهجم في نفس الدور، إلا لو قدرته بتقول غير كده.</li>
-        <li>مخلوق في وضع <b>الهجوم</b> يقدر يهجم. في وضع <b>الدفاع</b> بيتصدّى بدفاعه، والخصم ما بياخدش ضرر على نقاط حياتك لما يكسره.</li>
-        <li>الهجوم على مخلوق: الأعلى بيكسر الأقل، والفرق ضرر على صاحب الأقل. لو متساويين الاتنين بيتكسروا.</li>
-        <li>لو ملعب الخصم فاضي، الهجوم المباشر بياخد من نقاط حياته على طول.</li>
-        <li>لو خلصت أوراقك ومش قادر تسحب، بتخسر.</li>
-        <li>ملعبك فيه ٣ خانات، ومجموعتك ٢٤ ورقة.</li>
+        <li>كل بطل عنده <b>${RULES.heroHp}</b> حياة. اللي حياته توصل صفر يخسر.</li>
+        <li>المانا بتزيد <b>1 كل دور</b> لحد <b>${RULES.maxMana}</b>، وبتتملي كل دور من الأول. كل ورقة ليها تكلفة.</li>
+        <li>في دورك: تلعب أوراق، تهجم بمخلوقاتك، تستخدم قدراتهم، وتستخدم قدرة بطلك مرة واحدة.</li>
+        <li>المخلوق اللي بينزل النهاردة ما يهجمش غير من الدور الجاي.</li>
+        <li>الملعب <b>${RULES.boardLimit}</b> خانات، والفخاخ <b>${RULES.counterLimit}</b>.</li>
+        <li>الهجوم: المخلوق بيضرب الهدف، والهدف بيرد عليه بنفس الوقت. اللي حياته توصل صفر بيتشال.</li>
+        <li>الفخ بيتحط على وشه لتحت، وبيشتغل لوحده أول ما شرطه يحصل، وبعدها بيتشال.</li>
+        <li>لو حاولت تسحب ومفيش أوراق، بتاخد ${RULES.fatigue} ضرر إجهاد.</li>
       </ul>
-      <p><b>قدرات الأوراق</b> — كل ورقة ليها قدرة، والكلمة اللي على وش الورقة بتقول توقيتها: <span class="tag">استدعاء</span> أو <span class="tag">هجوم</span> أو <span class="tag">تدمير</span> أو <span class="tag">دائم</span>.</p>
-      <ul class="abilities">${abilityRows()}</ul>
+      <p><b>الكلمات المفتاحية</b></p>
+      <ul class="abilities">${keywordRows()}</ul>
+      <p><b>الأوراق</b></p>
+      <ul class="abilities">${cardRows()}</ul>
     `, [{ label: 'تمام', cls: 'primary' }]);
   }
 
@@ -1028,84 +1167,98 @@ const UI = (function () {
 
   /* ---------------------------- التفاعل ------------------------------ */
 
+  function findCardByUid(uid) {
+    let found = null;
+    ['me', 'opp'].forEach(function (side) {
+      Engine.board(side).forEach(function (c) { if (c.uid === uid) found = { card: c, side: side }; });
+      Engine.hand(side).forEach(function (c) { if (c.uid === uid) found = { card: c, side: side }; });
+    });
+    return found;
+  }
+
+  /** تنفيذ الحركة المعلّقة على هدف. */
+  function resolvePending(target) {
+    if (!pending) return false;
+    const p = pending;
+    pending = null;
+
+    if (p.kind === 'attack') {
+      Engine.attack('me', p.attacker, target);
+    } else if (p.kind === 'spell') {
+      Engine.playCard('me', p.card, target);
+    } else if (p.kind === 'skill') {
+      Engine.useSkill('me', p.card, target);
+    } else if (p.kind === 'power') {
+      Engine.useHeroPower('me', target);
+    }
+    render();
+    return true;
+  }
+
   function onClick(event) {
-    const cardNode = event.target.closest('.card');
-    if (!cardNode) return;
+    const trapNode = event.target.closest('[data-trap-uid]');
+    if (trapNode) {
+      toast('الفخ بيتشال لوحده أول ما شرطه يحصل.');
+      return;
+    }
 
-    const uid = cardNode.dataset.uid;
-    const inHand = !!cardNode.closest('.hand');
-    const inOppField = !!cardNode.closest('#oppField');
-    const inMyField = !!cardNode.closest('#myField');
+    const heroNode = event.target.closest('[data-hero]');
+    if (heroNode) {
+      const side = heroNode.dataset.hero;
+      if (Engine.isOver()) return;
+      if (pending && heroTargetable(side)) {
+        resolvePending({ type: 'hero', side: side });
+        return;
+      }
+      if (pending) { toast('مش هدف صحيح.'); return; }
+      toast(side === 'me' ? 'بطلبك: ' + Engine.hero('me').power.text : 'بطل الخصم: ' + Engine.hero('opp').power.text);
+      return;
+    }
 
+    const node = event.target.closest('[data-uid]');
+    if (!node) return;
     if (Engine.isOver()) return;
+
+    const found = findCardByUid(node.dataset.uid);
+    if (!found) return;
+
     if (Engine.state.busy || Engine.currentTurn() !== 'me') {
       toast('استنى دورك.');
       return;
     }
 
-    // ---------- ضغط على مخلوق الخصم ----------
-    if (inOppField) {
-      const target = Engine.field('opp').find((c) => c.uid === uid);
-      if (!target) return;
-
-      if (pending && pending.kind === 'attack') {
-        const attacker = pending.attacker;
-        pending = null;
-        Engine.attack('me', attacker, target);
-        render();
+    // هدف لحركة معلّقة؟
+    if (pending) {
+      if (found.side === 'opp' && found.card.type !== 'creature') return;
+      if (!isTargetable(found.side)) {
+        toast('مش هدف صحيح للحركة دي.');
         return;
       }
-      if (pending && pending.kind === 'spell' && pending.need === 'opp') {
-        const spell = pending.card;
-        pending = null;
-        Engine.castSpell('me', spell, target);
-        render();
-        return;
-      }
-      toast('ده مخلوق الخصم.');
+      resolvePending({ type: 'creature', card: found.card, side: found.side });
       return;
     }
 
-    // ---------- ضغط على مخلوق في ملعبك ----------
-    if (inMyField) {
-      const card = Engine.field('me').find((c) => c.uid === uid);
-      if (!card) return;
-
-      if (pending && pending.kind === 'spell' && pending.need === 'me') {
-        const spell = pending.card;
-        pending = null;
-        Engine.castSpell('me', spell, card);
-        render();
-        return;
-      }
-      if (pending && pending.kind === 'attack') {
-        toast('اختار مخلوق من ملعب الخصم.');
-        return;
-      }
-      selection = selection && selection.card.uid === uid ? null : { kind: 'field', card: card };
+    // اختيار ورقة
+    if (found.side === 'me' && Engine.hand('me').indexOf(found.card) !== -1) {
+      selection = selectedCard() === found.card ? null : { kind: 'hand', card: found.card };
       render();
       return;
     }
 
-    // ---------- ضغط على ورقة في إيدك ----------
-    if (inHand) {
-      if (Engine.currentTurn() !== 'me') { toast('استنى دورك.'); return; }
-      const card = Engine.hand('me').find((c) => c.uid === uid);
-      if (!card) return;
-      selection = selection && selection.card.uid === uid ? null : { kind: 'hand', card: card };
-      pending = null;
-      render();
-    }
+    selection = selectedCard() === found.card ? null : { kind: 'board', card: found.card };
+    render();
   }
 
   /* ------------------------------ التشغيل ---------------------------- */
 
   function init() {
     el.app = $('app');
-    el.oppRow = $('oppRow');
-    el.myRow = $('myRow');
-    el.oppField = $('oppField');
-    el.myField = $('myField');
+    el.myHero = $('myHero');
+    el.oppHero = $('oppHero');
+    el.myBoard = $('myBoard');
+    el.oppBoard = $('oppBoard');
+    el.myCounters = $('myCounters');
+    el.oppCounters = $('oppCounters');
     el.hand = $('hand');
     el.actions = $('actions');
     el.overlay = $('overlay');
@@ -1116,8 +1269,8 @@ const UI = (function () {
     el.turnPill = $('turnPill');
     el.ticker = $('ticker');
     el.endTurnBtn = $('endTurnBtn');
+    el.powerBtn = $('powerBtn');
 
-    // أي ضغطة على ورقة (تفويض حدث واحد للصفحة كلها)
     document.addEventListener('click', onClick);
 
     el.endTurnBtn.addEventListener('click', function () {
@@ -1127,12 +1280,23 @@ const UI = (function () {
       Engine.endTurn('me');
     });
 
-    $('logBtn').addEventListener('click', function () {
-      el.logSheet.classList.toggle('open');
+    el.powerBtn.addEventListener('click', function () {
+      if (!Engine.canUsePower('me')) {
+        toast('قدرة البطل مش جاهزة دلوقتي.');
+        return;
+      }
+      const power = Engine.hero('me').power;
+      if (power.kind === 'damage') {
+        pending = { kind: 'power', need: 'any' };
+        selection = null;
+        render();
+      } else {
+        Engine.useHeroPower('me', null);
+      }
     });
-    $('logClose').addEventListener('click', function () {
-      el.logSheet.classList.remove('open');
-    });
+
+    $('logBtn').addEventListener('click', function () { el.logSheet.classList.toggle('open'); });
+    $('logClose').addEventListener('click', function () { el.logSheet.classList.remove('open'); });
     $('rulesBtn').addEventListener('click', showRules);
     $('restartBtn').addEventListener('click', confirmRestart);
 
@@ -1145,6 +1309,8 @@ const UI = (function () {
     render: render,
     renderLog: renderLog,
     floatNumber: floatNumber,
+    floatCreature: floatCreature,
+    flashCounter: flashCounter,
     showResult: showResult,
     toast: toast
   };

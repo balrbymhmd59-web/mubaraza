@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>مبارزة الأوراق</title>
   <meta name="theme-color" content="#1e1f22">
-  <meta name="description" content="لعبة أوراق قتالية بينك وبين الكمبيوتر: مخلوقات وتعاويذ ونقاط حياة. تلعبها من الموبايل.">
+  <meta name="description" content="لعبة أوراق قتالية بينك وبين الكمبيوتر: مانا، أبطال بقدرات، مخلوقات وتعاويذ وفخاخ. عربي وتشتغل من الموبايل.">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -21,7 +21,7 @@
         مبارزة الأوراق
         <small>لعبة ورق ضد الكمبيوتر</small>
       </div>
-      <button class="icon-btn" id="rulesBtn" aria-label="قواعد اللعبة">؟</button>
+      <button class="icon-btn" id="rulesBtn" aria-label="قواعد اللعبة والكلمات المفتاحية">؟</button>
       <button class="icon-btn" id="logBtn" aria-label="سجل المبارزة">سجل</button>
       <button class="icon-btn" id="restartBtn" aria-label="مبارزة جديدة">جديد</button>
     </header>
@@ -31,19 +31,21 @@
 
       <!-- جانب الكمبيوتر -->
       <section class="side opp">
-        <div class="player-row" id="oppRow">
-          <span class="pname">الكمبيوتر</span>
-          <span class="lp-wrap">
-            <span class="lp-bar"><i></i></span>
-            <span class="lp-value">4000</span>
-          </span>
+        <div class="hero-row" id="oppHero" data-hero="opp">
+          <span class="hero-art">🌪️</span>
+          <div class="hero-info">
+            <div class="hero-name">سيد الرمال</div>
+            <div class="hpbar"><i></i><span class="hp-num">30</span></div>
+          </div>
+          <div class="mana-pips"></div>
           <span class="pile pile-hand">🖐️ 0</span>
           <span class="pile pile-deck">🂠 0</span>
         </div>
-        <div class="field" id="oppField"></div>
+        <div class="row board-row" id="oppBoard"></div>
+        <div class="row counter-row" id="oppCounters"></div>
       </section>
 
-      <!-- خط المنتصف: الدور + آخر حدث + زر إنهاء الدور -->
+      <!-- خط المنتصف -->
       <div class="midline">
         <span class="turn-pill" id="turnPill">دورك</span>
         <span class="ticker" id="ticker"></span>
@@ -52,15 +54,17 @@
 
       <!-- جانبي -->
       <section class="side me">
-        <div class="field" id="myField"></div>
-        <div class="player-row" id="myRow">
-          <span class="pname">أنت</span>
-          <span class="lp-wrap">
-            <span class="lp-bar"><i></i></span>
-            <span class="lp-value">4000</span>
-          </span>
-          <span class="pile pile-hand">🖐️ 0</span>
+        <div class="row counter-row" id="myCounters"></div>
+        <div class="row board-row" id="myBoard"></div>
+        <div class="hero-row" id="myHero" data-hero="me">
+          <span class="hero-art">☀️</span>
+          <div class="hero-info">
+            <div class="hero-name">حارسة الشمس</div>
+            <div class="hpbar"><i></i><span class="hp-num">30</span></div>
+          </div>
+          <div class="mana-pips"></div>
           <span class="pile pile-deck">🂠 0</span>
+          <button class="power-btn" id="powerBtn">شعاع الشمس (2)</button>
         </div>
       </section>
 
@@ -90,7 +94,6 @@
 
   </div>
 
-  <!-- الترتيب مهم: البيانات، بعدها عقل الخصم، بعدها المحرّك والواجهة -->
   <script src="cards.js"></script>
   <script src="ai.js"></script>
   <script src="game.js"></script>

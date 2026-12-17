@@ -1,325 +1,385 @@
 /* ==========================================================================
-   cards.js — بيانات الأوراق وقدراتها
+   cards.js — بيانات اللعبة: الأبطال، الأوراق، الكلمات المفتاحية، والقواعد
    --------------------------------------------------------------------------
-   كل ورقة كائن في CARDS ومفتاحه هو المعرّف (id).
-   لتوسيع اللعبة: أضف ورقة هنا، وحط معرّفها في DECK_BLUEPRINT، وبعدين
-   علّم المحرّك (game.js) وعقل الخصم (ai.js) بقدرتها لو القدرة جديدة.
+   عالم اللعبة من عندنا: صحرا ونيل وأساطير مصرية. الأسماء والقدرات كلها هنا
+   عشان تعدّلها من مكان واحد.
 
-   كل مخلوق له قدرة واحدة، وكل قدرة ليها توقيت (trigger):
-     استدعاء — بتشتغل أول ما المخلوق ينزل الملعب.
-     هجوم    — بتشتغل وقت ما المخلوق يهجم.
-     تدمير   — بتشتغل وقت ما المخلوق يتدمّر.
-     دائم    — شغالة على طول من غير توقيت.
+   أنواع الأوراق (type):
+     creature — مخلوق: له تكلفة مانا، هجوم (atk)، وحياة (hp)، وممكن يكون له
+                كلمة مفتاحية أو قدرة تفعّلها بإيدك.
+     spell    — تعويذة: بتتّلعب مرة واحدة وبعدين تروح للجراب.
+     counter  — فخ: بيتحط على وشه لتحت في منطقة الفخاخ، وبيشتغل لوحده أول ما
+                شرطه يحصل، وبعدها بيتشال.
 
-   الحقول:
-     ability.kind   — نوع القدرة (المحرّك بيفهمه).
-     ability.label  — الكلمة اللي بتظهر على وش الورقة.
-     ability.short  — سطر قصير على الورقة.
-     ability.text   — الشرح الكامل اللي بيظهر في قواعد اللعبة.
-     ability.value  — رقم القدرة (ضرر، سحب، زيادة...).
+   حقول الورقة:
+     cost        تكلفة المانا.
+     keywords    مصفوفة كلمات مفتاحية (شوف KEYWORDS تحت).
+     skill       قدرة بتفعّلها بإيدك في دورك: {name, cost, kind, value, text}.
+     spell       تعويذة: {kind, value, text}.
+     counter     فخ: {trigger, value, text}.
 
-   أنواع قدرات المخلوقات:
-     drawOnSummon      عند الاستدعاء: اسحب عدد أوراق.
-     drawSpellOnSummon عند الاستدعاء: اسحب أول تعويذة من مجموعتك.
-     rush              دائم: يهجم في نفس الدور اللي بيتستدعى فيه.
-     onAttackDamage    عند الهجوم: ضرر مباشر للخصم قبل القتال.
-     growOnKill        عند الهجوم: لو دمّر مخلوق، يكسب هجوم.
-     retaliate         عند التدمير: يدمّر المخلوق اللي دمّره.
-     onDestroyDamage   عند التدمير: ضرر مباشر للخصم.
-     onDestroyHeal     عند التدمير: تستعيد نقاط حياة.
-     returnToHand      عند التدمير: يرجع لإيدك بدل ما يتدمّر.
-     reviveOnce        عند التدمير: يرجع الملعب في وضع الدفاع (مرة واحدة).
-     stalwart          دائم: دفاعه بيتحسب دايماً، حتى وهو في وضع الهجوم.
+   أنواع قدرات المخلوقات (skill.kind):
+     damage        ضرر لمخلوق تختاره.
+     heal          استعادة حياة (لمخلوق أو للبطل).
+     buff          زيادة هجوم/حياة لمخلوق تاني (+value هجوم و +value2 حياة).
+     draw          سحب ورقة.
+     sacrifice     يدمّر نفسه ويستعيد حياة لبطلك.
 
    أنواع التعاويذ (spell.kind):
-     extraAttack  مخلوقك يهجم مرتين في الدور ده.
-     immune       مخلوقك ما يتدمّرش للآخر الدور ده.
-     damage       ضرر مباشر على نقاط حياة الخصم.
-     heal         استعادة نقاط حياة.
-     destroy      تدمير مخلوق واحد من الخصم.
-     draw         سحب أوراق من مجموعتك.
+     damageTarget  ضرر لأي هدف (مخلوق أو بطل).
+     healHero      استعادة حياة للبطل.
+     shield        مخلوق يكسب «درع».
+     draw          سحب أوراق.
+     destroy       تدمير مخلوق.
+     storm         ضرر لكل مخلوقات الخصم.
+     silence       إلغاء قدرات وكلمات مخلوق.
+
+   شروط الفخاخ (counter.trigger):
+     attackHero    لما مخلوق الخصم يهجم على بطلك.
+     enemySpell    لما الخصم يلعب تعويذة.
+     lethal        لما مخلوق من مخلوقاتك ياخد ضرر قاتل.
    ========================================================================== */
 
+/* --------------------------- الكلمات المفتاحية --------------------------- */
+const KEYWORDS = {
+  cleave: {
+    name: 'اختراق',
+    icon: '💥',
+    text: 'لما يهجم على مخلوق، بيلحق نفس الضرر بالمخلوقين اللي جنبه كمان.'
+  },
+  vampirism: {
+    name: 'امتصاص',
+    icon: '🩸',
+    text: 'لما يهجم، صاحبه يستعيد حياة بقدر الضرر اللي لحقه في الهدف.'
+  },
+  resurrect: {
+    name: 'إحياء',
+    icon: '♻️',
+    text: 'أول مرة يتقتل، يرجع الملعب تاني بـ1 حياة.'
+  },
+  shield: {
+    name: 'درع',
+    icon: '🛡️',
+    text: 'أول ضرر يجيله ما بيأثرش عليه خالص.'
+  },
+  silence: {
+    name: 'صمت',
+    icon: '🤫',
+    text: 'لما يضرب مخلوق، بيلغي قدرته وكل كلماته المفتاحية.'
+  }
+};
+
+/* ------------------------------- الأبطال ------------------------------- */
+const HEROES = {
+  me: {
+    name: 'حارسة الشمس',
+    art: '☀️',
+    hp: 30,
+    power: {
+      name: 'شعاع الشمس',
+      cost: 2,
+      kind: 'damage',
+      value: 2,
+      text: 'تلحق 2 ضرر بأي هدف: مخلوق أو بطل الخصم.'
+    }
+  },
+  opp: {
+    name: 'سيد الرمال',
+    art: '🌪️',
+    hp: 30,
+    power: {
+      name: 'خادم الرمال',
+      cost: 2,
+      kind: 'summon',
+      tokenId: 'sandServant',
+      text: 'يستدعي «خادم الرمال» 2/1 لو فيه مكان في ملعبه.'
+    }
+  }
+};
+
+/* ------------------------------ الأوراق ------------------------------- */
 const CARDS = {
-  /* ------------------------------ مخلوقات ------------------------------ */
-  imp: {
-    name: 'جني صغير',
+  /* ----------------------------- مخلوقات ----------------------------- */
+  sandImp: {
+    name: 'جني الرمال',
     type: 'creature',
-    stars: 1,
-    atk: 600,
-    def: 500,
+    cost: 1,
+    atk: 1,
+    hp: 2,
     art: '👺',
-    ability: {
-      kind: 'drawOnSummon',
-      value: 1,
-      label: 'استدعاء',
-      short: 'اسحب ورقة',
-      text: 'عند الاستدعاء: تسحب ورقة من مجموعتك.'
-    }
-  },
-  ghost: {
-    name: 'شبح البيت المهجور',
-    type: 'creature',
-    stars: 1,
-    atk: 800,
-    def: 600,
-    art: '👻',
-    ability: {
-      kind: 'returnToHand',
-      label: 'تدمير',
-      short: 'يرجع لإيدك',
-      text: 'عند التدمير: يرجع لإيدك بدل ما يتدمّر، فتقدر تستدعيه تاني في دور جاي.'
-    }
-  },
-  horse: {
-    name: 'حصان الريح',
-    type: 'creature',
-    stars: 2,
-    atk: 1000,
-    def: 800,
-    art: '🐎',
-    ability: {
-      kind: 'rush',
-      label: 'دائم',
-      short: 'يهجم فورًا',
-      text: 'دائم: يقدر يهجم في نفس الدور اللي بيتستدعى فيه.'
+    skill: {
+      name: 'تضحية',
+      cost: 0,
+      kind: 'sacrifice',
+      value: 3,
+      text: 'دمّر جني الرمال واستعيد 3 حياة لبطلك.'
     }
   },
   falcon: {
     name: 'صقر الصحراء',
     type: 'creature',
-    stars: 2,
-    atk: 1000,
-    def: 700,
+    cost: 2,
+    atk: 2,
+    hp: 1,
     art: '🦅',
-    ability: {
-      kind: 'onAttackDamage',
-      value: 400,
-      label: 'هجوم',
-      short: '400 ضرر للخصم',
-      text: 'عند الهجوم: يلحق 400 ضرر مباشر بنقاط حياة الخصم قبل القتال، حتى لو الهجوم على مخلوق.'
-    }
+    keywords: ['cleave']
   },
   lizard: {
     name: 'سحلية الرمال',
     type: 'creature',
-    stars: 2,
-    atk: 900,
-    def: 1200,
+    cost: 2,
+    atk: 1,
+    hp: 3,
     art: '🦎',
-    ability: {
-      kind: 'retaliate',
-      label: 'تدمير',
-      short: 'تدمّر مهاجمها',
-      text: 'عند التدمير: تدمّر المخلوق اللي دمّرها معاها.'
-    }
-  },
-  statue: {
-    name: 'تمثال الجرانيت',
-    type: 'creature',
-    stars: 3,
-    atk: 600,
-    def: 1600,
-    art: '🗿',
-    ability: {
-      kind: 'stalwart',
-      label: 'دائم',
-      short: 'دفاعه دايماً',
-      text: 'دائم: دفاعه بيتحسب دايماً، حتى لو في وضع الهجوم — فبيهجم وبيتصدّى بدفاعه في نفس الوقت.'
-    }
+    keywords: ['shield']
   },
   scorpion: {
     name: 'عقرب النار',
     type: 'creature',
-    stars: 3,
-    atk: 1400,
-    def: 1000,
+    cost: 3,
+    atk: 3,
+    hp: 2,
     art: '🦂',
-    ability: {
-      kind: 'onDestroyDamage',
-      value: 600,
-      label: 'تدمير',
-      short: '600 ضرر للخصم',
-      text: 'عند التدمير: يلحق 600 ضرر مباشر بنقاط حياة الخصم.'
+    skill: {
+      name: 'لسعة',
+      cost: 1,
+      kind: 'damage',
+      value: 1,
+      text: 'يلحق 1 ضرر بأي مخلوق.'
+    }
+  },
+  ghost: {
+    name: 'شبح البيت المهجور',
+    type: 'creature',
+    cost: 3,
+    atk: 2,
+    hp: 2,
+    art: '👻',
+    keywords: ['resurrect']
+  },
+  priest: {
+    name: 'كاهن النيل',
+    type: 'creature',
+    cost: 3,
+    atk: 2,
+    hp: 3,
+    art: '🧙',
+    skill: {
+      name: 'بركة النيل',
+      cost: 1,
+      kind: 'heal',
+      value: 2,
+      text: 'استعد 2 حياة لمخلوق أو لبطلك.'
     }
   },
   wolf: {
     name: 'ذئب الليل',
     type: 'creature',
-    stars: 3,
-    atk: 1500,
-    def: 1100,
+    cost: 4,
+    atk: 4,
+    hp: 3,
     art: '🐺',
-    ability: {
-      kind: 'growOnKill',
-      value: 300,
-      label: 'هجوم',
-      short: '+300 لو دمّر',
-      text: 'عند الهجوم: لو دمّر مخلوق، يكسب 300 هجوم بشكل دائم.'
+    keywords: ['vampirism']
+  },
+  statue: {
+    name: 'تمثال الجرانيت',
+    type: 'creature',
+    cost: 4,
+    atk: 2,
+    hp: 6,
+    art: '🗿',
+    skill: {
+      name: 'تدعيم',
+      cost: 1,
+      kind: 'buff',
+      value: 0,
+      value2: 2,
+      text: 'مخلوق تاني يكسب +0/+2 لحد آخر المباراة.'
     }
   },
   genie: {
     name: 'مارد القنديل',
     type: 'creature',
-    stars: 4,
-    atk: 1600,
-    def: 1400,
+    cost: 5,
+    atk: 4,
+    hp: 4,
     art: '🧞',
-    ability: {
-      kind: 'drawSpellOnSummon',
+    skill: {
+      name: 'أمنية',
+      cost: 2,
+      kind: 'draw',
       value: 1,
-      label: 'استدعاء',
-      short: 'اسحب تعويذة',
-      text: 'عند الاستدعاء: تسحب أول تعويذة من مجموعتك، فبتضمن إن عندك تعويذة في إيدك.'
+      text: 'اسحب ورقة.'
     }
   },
   sphinx: {
     name: 'أبو الهول',
     type: 'creature',
-    stars: 4,
-    atk: 1700,
-    def: 1900,
+    cost: 5,
+    atk: 4,
+    hp: 5,
     art: '🦁',
-    ability: {
-      kind: 'onDestroyHeal',
-      value: 1000,
-      label: 'تدمير',
-      short: '+1000 حياة',
-      text: 'عند التدمير: تستعيد 1000 نقطة حياة.'
-    }
+    keywords: ['silence']
   },
-  nileDragon: {
+  dragon: {
     name: 'تنين النيل',
     type: 'creature',
-    stars: 4,
-    atk: 1800,
-    def: 1500,
+    cost: 6,
+    atk: 6,
+    hp: 5,
     art: '🐉',
-    ability: {
-      kind: 'onSummonDamage',
-      value: 500,
-      label: 'استدعاء',
-      short: '500 ضرر',
-      text: 'عند الاستدعاء: يلحق 500 ضرر مباشر بنقاط حياة الخصم.'
-    }
+    keywords: ['cleave']
   },
   phoenix: {
     name: 'طائر الفينيق',
     type: 'creature',
-    stars: 5,
-    atk: 2200,
-    def: 1700,
+    cost: 7,
+    atk: 6,
+    hp: 6,
     art: '🔥',
-    ability: {
-      kind: 'reviveOnce',
-      label: 'تدمير',
-      short: 'يرجع مدافع (مرة)',
-      text: 'عند التدمير: يرجع للملعب في وضع الدفاع مرة واحدة في المباراة.'
-    }
+    keywords: ['resurrect']
   },
 
-  /* ------------------------------ تعاويذ ------------------------------- */
-  sword: {
-    name: 'سيف النور',
-    type: 'spell',
-    art: '🗡️',
-    spell: {
-      kind: 'extraAttack',
-      value: 1,
-      text: 'مخلوقك يهجم مرتين في الدور ده بدل مرة.'
-    },
-    text: 'مخلوقك يهجم مرتين في الدور ده.'
-  },
-  shield: {
-    name: 'درع الحجر',
-    type: 'spell',
-    art: '🛡️',
-    spell: {
-      kind: 'immune',
-      value: 1,
-      text: 'مخلوقك ما يتدمّرش للآخر الدور ده — لا بالقتال ولا بالتعاويذ.'
-    },
-    text: 'مخلوقك ما يتدمّرش للآخر الدور ده.'
-  },
+  /* ------------------------------ تعاويذ ------------------------------ */
   fireball: {
     name: 'كرة النار',
     type: 'spell',
+    cost: 2,
     art: '☄️',
-    spell: {
-      kind: 'damage',
-      value: 800,
-      text: '800 ضرر مباشر على نقاط حياة الخصم.'
-    },
-    text: '800 ضرر مباشر على نقاط حياة الخصم.'
+    spell: { kind: 'damageTarget', value: 3, text: '3 ضرر لأي هدف: مخلوق أو بطل.' }
   },
-  heal: {
+  breeze: {
     name: 'نسمة الشفاء',
     type: 'spell',
+    cost: 1,
     art: '💚',
-    spell: {
-      kind: 'heal',
-      value: 1000,
-      text: 'تستعيد 1000 نقطة حياة.'
-    },
-    text: 'تستعيد 1000 نقطة حياة.'
+    spell: { kind: 'healHero', value: 3, text: 'استعد 3 حياة لبطلك.' }
   },
-  wipe: {
-    name: 'إبادة',
+  sunShield: {
+    name: 'درع الشمس',
     type: 'spell',
-    art: '💥',
-    spell: {
-      kind: 'destroy',
-      value: 0,
-      text: 'تدمّر مخلوق واحد من مخلوقات الخصم.'
-    },
-    text: 'تدمّر مخلوق واحد من مخلوقات الخصم.'
+    cost: 1,
+    art: '🛡️',
+    spell: { kind: 'shield', value: 0, text: 'مخلوق من مخلوقاتك يكسب «درع».' }
   },
   wisdom: {
     name: 'حكمة الكاتب',
     type: 'spell',
+    cost: 2,
     art: '📜',
-    spell: {
-      kind: 'draw',
-      value: 2,
-      text: 'تسحب ورقتين من مجموعتك.'
-    },
-    text: 'تسحب ورقتين من مجموعتك.'
+    spell: { kind: 'draw', value: 2, text: 'اسحب ورقتين.' }
+  },
+  storm: {
+    name: 'عاصفة الرمال',
+    type: 'spell',
+    cost: 3,
+    art: '🌪️',
+    spell: { kind: 'storm', value: 2, text: '2 ضرر لكل مخلوقات الخصم.' }
+  },
+  eradicate: {
+    name: 'إبادة',
+    type: 'spell',
+    cost: 4,
+    art: '💀',
+    spell: { kind: 'destroy', value: 0, text: 'دمّر مخلوق واحد من مخلوقات الخصم.' }
+  },
+  hush: {
+    name: 'صمت',
+    type: 'spell',
+    cost: 1,
+    art: '🤫',
+    spell: { kind: 'silence', value: 0, text: 'ألغي قدرة مخلوق وكل كلماته المفتاحية.' }
+  },
+
+  /* ------------------------------- فخاخ ------------------------------- */
+  sandTrap: {
+    name: 'فخ الرمال',
+    type: 'counter',
+    cost: 1,
+    art: '🕳️',
+    counter: {
+      trigger: 'attackHero',
+      value: 3,
+      text: 'لما مخلوق يهجم على بطلك، ياخد 3 ضرر قبل ما يضرب.'
+    }
+  },
+  mirror: {
+    name: 'مرآة الغدر',
+    type: 'counter',
+    cost: 1,
+    art: '🪞',
+    counter: {
+      trigger: 'enemySpell',
+      value: 0,
+      text: 'لما الخصم يلعب تعويذة، تلغيها وتروح هي.'
+    }
+  },
+  deathGuard: {
+    name: 'حارس الموت',
+    type: 'counter',
+    cost: 2,
+    art: '⚱️',
+    counter: {
+      trigger: 'lethal',
+      value: 0,
+      text: 'لما مخلوق من مخلوقاتك ياخد ضرر قاتل، يفضل عايش بـ1 حياة.'
+    }
+  }
+};
+
+/* مخلوق مستدعى بقدرة البطل (مش من ضمن المجموعة) */
+const TOKENS = {
+  sandServant: {
+    name: 'خادم الرمال',
+    type: 'creature',
+    cost: 0,
+    atk: 2,
+    hp: 1,
+    art: '🗿',
+    token: true
   }
 };
 
 /* --------------------------------------------------------------------------
-   blueprint المجموعة: كل عنصر معرّف ورقة، والتكرار = عدد النسخ.
-   24 ورقة لكل لاعب (16 مخلوق + 8 تعاويذ).
+   المجموعة: 30 ورقة لكل لاعب.
    -------------------------------------------------------------------------- */
 const DECK_BLUEPRINT = [
-  // مخلوقات
-  'imp', 'imp',
-  'ghost',
-  'horse', 'horse',
+  // مخلوقات (20)
+  'sandImp', 'sandImp',
   'falcon', 'falcon',
-  'lizard',
-  'statue',
+  'lizard', 'lizard',
   'scorpion', 'scorpion',
-  'wolf',
+  'ghost', 'ghost',
+  'priest', 'priest',
+  'wolf', 'wolf',
+  'statue',
   'genie',
   'sphinx',
-  'nileDragon',
+  'dragon',
   'phoenix',
-  // تعاويذ
-  'sword', 'sword',
-  'shield',
+  // تعاويذ (8)
   'fireball', 'fireball',
-  'heal',
-  'wipe',
-  'wisdom'
+  'breeze',
+  'sunShield',
+  'wisdom',
+  'storm',
+  'eradicate',
+  'hush',
+  // فخاخ (3)
+  'sandTrap',
+  'mirror',
+  'deathGuard'
 ];
 
-/* إعدادات المبارزة — عدّلها لتغيير طول اللعبة أو صعوبتها */
+/* قواعد اللعبة — عدّلها من هنا */
 const RULES = {
-  lifePoints: 4000,     // نقاط حياة كل لاعب
-  handSize: 5,          // أوراق البداية في اليد
-  fieldLimit: 3,        // أقصى عدد مخلوقات في الملعب لكل لاعب
-  summonPerTurn: 1,     // استدعاء واحد في الدور
-  spellPerTurn: 1,      // تعويذة واحدة في الدور
-  drawPerTurn: 1        // سحب ورقة واحدة في بداية الدور
+  heroHp: 30,        // حياة البطل
+  boardLimit: 4,     // أقصى مخلوقات في الملعب لكل لاعب
+  counterLimit: 2,   // أقصى فخاخ على وشها لتحت
+  handStartMe: 3,    // أوراق البداية للاعب
+  handStartOpp: 4,   // أوراق البداية للكمبيوتر (تعويض إنه بيلعب تاني)
+  handLimit: 8,      // أقصى عدد أوراق في اليد
+  maxMana: 10,       // أقصى مانا
+  drawPerTurn: 1,    // سحب ورقة كل دور
+  fatigue: 2         // ضرر على البطل لو حاول يسحب ومفيش أوراق
 };
