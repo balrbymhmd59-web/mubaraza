@@ -74,6 +74,7 @@ const HEROES = {
   me: {
     name: 'حارسة الشمس',
     art: '☀️',
+    img: 'hero-me.webp',
     hp: 30,
     power: {
       name: 'شعاع الشمس',
@@ -86,6 +87,7 @@ const HEROES = {
   opp: {
     name: 'سيد الرمال',
     art: '🌪️',
+    img: 'hero-opp.webp',
     hp: 30,
     power: {
       name: 'خادم الرمال',
@@ -107,6 +109,7 @@ const CARDS = {
     atk: 1,
     hp: 2,
     art: '👺',
+    img: 'sand-imp.webp',
     skill: {
       name: 'تضحية',
       cost: 0,
@@ -122,6 +125,7 @@ const CARDS = {
     atk: 2,
     hp: 1,
     art: '🦅',
+    img: 'falcon.webp',
     keywords: ['cleave']
   },
   lizard: {
@@ -131,6 +135,7 @@ const CARDS = {
     atk: 1,
     hp: 3,
     art: '🦎',
+    img: 'lizard.webp',
     keywords: ['shield']
   },
   scorpion: {
@@ -140,6 +145,7 @@ const CARDS = {
     atk: 3,
     hp: 2,
     art: '🦂',
+    img: 'scorpion.webp',
     skill: {
       name: 'لسعة',
       cost: 1,
@@ -155,6 +161,7 @@ const CARDS = {
     atk: 2,
     hp: 2,
     art: '👻',
+    img: 'ghost.webp',
     keywords: ['resurrect']
   },
   priest: {
@@ -164,6 +171,7 @@ const CARDS = {
     atk: 2,
     hp: 3,
     art: '🧙',
+    img: 'priest.webp',
     skill: {
       name: 'بركة النيل',
       cost: 1,
@@ -179,6 +187,7 @@ const CARDS = {
     atk: 4,
     hp: 3,
     art: '🐺',
+    img: 'wolf.webp',
     keywords: ['vampirism']
   },
   statue: {
@@ -188,6 +197,7 @@ const CARDS = {
     atk: 2,
     hp: 6,
     art: '🗿',
+    img: 'statue.webp',
     skill: {
       name: 'تدعيم',
       cost: 1,
@@ -204,6 +214,7 @@ const CARDS = {
     atk: 4,
     hp: 4,
     art: '🧞',
+    img: 'genie.webp',
     skill: {
       name: 'أمنية',
       cost: 2,
@@ -219,6 +230,7 @@ const CARDS = {
     atk: 4,
     hp: 5,
     art: '🦁',
+    img: 'sphinx.webp',
     keywords: ['silence']
   },
   dragon: {
@@ -228,6 +240,7 @@ const CARDS = {
     atk: 6,
     hp: 5,
     art: '🐉',
+    img: 'dragon.webp',
     keywords: ['cleave']
   },
   phoenix: {
@@ -237,6 +250,7 @@ const CARDS = {
     atk: 6,
     hp: 6,
     art: '🔥',
+    img: 'phoenix.webp',
     keywords: ['resurrect']
   },
 
@@ -246,6 +260,7 @@ const CARDS = {
     type: 'spell',
     cost: 2,
     art: '☄️',
+    img: 'fireball.webp',
     spell: { kind: 'damageTarget', value: 3, text: '3 ضرر لأي هدف: مخلوق أو بطل.' }
   },
   breeze: {
@@ -253,6 +268,7 @@ const CARDS = {
     type: 'spell',
     cost: 1,
     art: '💚',
+    img: 'breeze.webp',
     spell: { kind: 'healHero', value: 3, text: 'استعد 3 حياة لبطلك.' }
   },
   sunShield: {
@@ -260,6 +276,7 @@ const CARDS = {
     type: 'spell',
     cost: 1,
     art: '🛡️',
+    img: 'sun-shield.webp',
     spell: { kind: 'shield', value: 0, text: 'مخلوق من مخلوقاتك يكسب «درع».' }
   },
   wisdom: {
@@ -267,6 +284,7 @@ const CARDS = {
     type: 'spell',
     cost: 2,
     art: '📜',
+    img: 'wisdom.webp',
     spell: { kind: 'draw', value: 2, text: 'اسحب ورقتين.' }
   },
   storm: {
@@ -274,6 +292,7 @@ const CARDS = {
     type: 'spell',
     cost: 3,
     art: '🌪️',
+    img: 'storm.webp',
     spell: { kind: 'storm', value: 2, text: '2 ضرر لكل مخلوقات الخصم.' }
   },
   eradicate: {
@@ -281,6 +300,7 @@ const CARDS = {
     type: 'spell',
     cost: 4,
     art: '💀',
+    img: 'eradicate.webp',
     spell: { kind: 'destroy', value: 0, text: 'دمّر مخلوق واحد من مخلوقات الخصم.' }
   },
   hush: {
@@ -288,6 +308,7 @@ const CARDS = {
     type: 'spell',
     cost: 1,
     art: '🤫',
+    img: 'hush.webp',
     spell: { kind: 'silence', value: 0, text: 'ألغي قدرة مخلوق وكل كلماته المفتاحية.' }
   },
 
@@ -297,6 +318,7 @@ const CARDS = {
     type: 'counter',
     cost: 1,
     art: '🕳️',
+    img: 'sand-trap.webp',
     counter: {
       trigger: 'attackHero',
       value: 3,
@@ -308,6 +330,7 @@ const CARDS = {
     type: 'counter',
     cost: 1,
     art: '🪞',
+    img: 'mirror.webp',
     counter: {
       trigger: 'enemySpell',
       value: 0,
@@ -319,6 +342,7 @@ const CARDS = {
     type: 'counter',
     cost: 2,
     art: '⚱️',
+    img: 'death-guard.webp',
     counter: {
       trigger: 'lethal',
       value: 0,
@@ -336,6 +360,7 @@ const TOKENS = {
     atk: 2,
     hp: 1,
     art: '🗿',
+    img: 'sand-servant.webp',
     token: true
   }
 };

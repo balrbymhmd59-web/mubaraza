@@ -52,6 +52,7 @@ const Engine = (function () {
       type: def.type,
       cost: def.cost || 0,
       art: def.art,
+      img: def.img,
       atk: def.atk || 0,
       hp: def.hp || 0,
       maxHp: def.hp || 0,
@@ -569,7 +570,7 @@ const Engine = (function () {
 
     ['me', 'opp'].forEach(function (side) {
       const p = state.players[side];
-      p.hero = { name: HEROES[side].name, art: HEROES[side].art, hp: RULES.heroHp, maxHp: RULES.heroHp, power: Object.assign({}, HEROES[side].power) };
+      p.hero = { name: HEROES[side].name, art: HEROES[side].art, img: HEROES[side].img, hp: RULES.heroHp, maxHp: RULES.heroHp, power: Object.assign({}, HEROES[side].power) };
       p.mana = 0;
       p.maxMana = 0;
       p.deck = buildDeck();
@@ -676,6 +677,35 @@ const UI = (function () {
     return '';
   }
 
+  /* ------------------------------------------------------------------------
+     صورة الورقة.
+     بتبني غلاف (artwrap) جواه إيموجي بديل + صورة الورقة الحقيقية.
+     الصورة بتتحمّل lazy وبتظهر بتلاشي لما تجهز، والمكان محجوز من الـ CSS
+     (الغلاف absolute جوه الورقة) فما فيش أي إزاحة في الملعب أو اليد.
+     لو الورقة لسه ما لهاش صورة، الإيموجي بيفضل ظاهر لوحده.
+     ------------------------------------------------------------------------ */
+  function artImage(imgFile, emoji, cls) {
+    const wrap = document.createElement('span');
+    wrap.className = 'artwrap ' + cls;
+
+    const ph = document.createElement('span');
+    ph.className = 'artph';
+    ph.textContent = emoji || '';
+    wrap.appendChild(ph);
+
+    if (imgFile) {
+      const img = document.createElement('img');
+      img.className = 'artimg';
+      img.src = 'art/' + imgFile;
+      img.alt = '';
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.addEventListener('load', function () { wrap.classList.add('loaded'); });
+      wrap.appendChild(img);
+    }
+    return wrap;
+  }
+
   function buildBoardCard(card, side) {
     const div = document.createElement('div');
     div.className = 'bcard' + (card.silenced ? ' silenced' : '');
@@ -699,10 +729,7 @@ const UI = (function () {
     top.appendChild(hp);
     div.appendChild(top);
 
-    const art = document.createElement('div');
-    art.className = 'bcard-art';
-    art.textContent = card.art;
-    div.appendChild(art);
+    div.appendChild(artImage(card.img, card.art, 'bcard-art'));
 
     const name = document.createElement('div');
     name.className = 'bcard-name';
@@ -737,10 +764,7 @@ const UI = (function () {
     cost.textContent = card.cost;
     div.appendChild(cost);
 
-    const art = document.createElement('div');
-    art.className = 'hart';
-    art.textContent = card.art;
-    div.appendChild(art);
+    div.appendChild(artImage(card.img, card.art, 'hart'));
 
     const name = document.createElement('div');
     name.className = 'hname';
@@ -777,7 +801,11 @@ const UI = (function () {
     div.className = 'trap' + (side === 'me' ? ' mine' : '');
     div.dataset.trapUid = card.uid;
     if (side === 'me') {
-      div.textContent = '🂠 ' + card.name;
+      div.textContent = '';
+      div.appendChild(artImage(card.img, '🂠', 'trap-thumb'));
+      const label = document.createElement('span');
+      label.textContent = card.name;
+      div.appendChild(label);
       div.title = card.counter.text;
     } else {
       div.textContent = '🂠 فخ';
@@ -816,7 +844,9 @@ const UI = (function () {
     const row = side === 'me' ? el.myHero : el.oppHero;
     const pct = Math.max(0, Math.min(100, (p.hero.hp / p.hero.maxHp) * 100));
 
-    row.querySelector('.hero-art').textContent = p.hero.art;
+    const heroArt = row.querySelector('.hero-art');
+    heroArt.textContent = '';
+    heroArt.appendChild(artImage(p.hero.img, p.hero.art, 'hero-avatar'));
     row.querySelector('.hero-name').textContent = p.hero.name;
     row.querySelector('.hp-num').textContent = p.hero.hp;
     const bar = row.querySelector('.hpbar');
@@ -1126,7 +1156,8 @@ const UI = (function () {
         detail = 'فخ: ' + c.counter.text;
       }
       const tag = c.type === 'creature' ? 'مخلوق' : (c.type === 'spell' ? 'تعويذة' : 'فخ');
-      rows.push('<li><b>' + c.name + '</b> <span class="tag">' + tag + ' · ' + c.cost + ' مانا</span> — ' + detail + '</li>');
+      const thumb = c.img ? '<img class="rules-thumb" src="art/' + c.img + '" alt="" loading="lazy" decoding="async">' : '';
+      rows.push('<li>' + thumb + '<span><b>' + c.name + '</b> <span class="tag">' + tag + ' · ' + c.cost + ' مانا</span> — ' + detail + '</span></li>');
     });
     return rows.join('');
   }
