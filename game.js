@@ -615,22 +615,25 @@ const UI = (function () {
     name.textContent = card.name;
     div.appendChild(name);
 
-    // سطر القدرة على وش الورقة (الشرح الكامل في قواعد اللعبة)
+    // سطر القدرة على وش الورقة: كلمة التوقيت ملوّنة + اللي بتعمله (الشرح الكامل في القواعد)
     const abilityLine = document.createElement('div');
     abilityLine.className = 'ability-text';
-    abilityLine.textContent = card.type === 'creature'
-      ? (card.ability ? card.ability.short : '')
-      : (card.spell ? card.spell.text : '');
+    if (card.type === 'creature' && card.ability) {
+      const label = document.createElement('span');
+      label.className = 'ability-label ' + ABILITY_GROUP[card.ability.kind];
+      label.textContent = card.ability.label + ': ';
+      abilityLine.appendChild(label);
+      abilityLine.appendChild(document.createTextNode(card.ability.short));
+    } else if (card.spell) {
+      const label = document.createElement('span');
+      label.className = 'ability-label spell';
+      label.textContent = 'تعويذة: ';
+      abilityLine.appendChild(label);
+      abilityLine.appendChild(document.createTextNode(card.spell.text));
+    }
     div.appendChild(abilityLine);
 
     if (card.type === 'creature') {
-      // شارة توقيت القدرة (استدعاء / هجوم / تدمير / دائم)
-      if (card.ability) {
-        const chip = document.createElement('div');
-        chip.className = 'ability-chip ' + ABILITY_GROUP[card.ability.kind];
-        chip.textContent = card.ability.label;
-        div.appendChild(chip);
-      }
       if (card.immune) {
         const shield = document.createElement('div');
         shield.className = 'badge immune-badge';
@@ -893,7 +896,7 @@ const UI = (function () {
     // ولا حاجة مختارة
     const hint = document.createElement('div');
     hint.className = 'hint';
-    hint.textContent = 'دوس على ورقة في إيدك عشان تستدعيها أو تلعبها، أو على مخلوق في ملعبك عشان يهجم.';
+    hint.textContent = 'الكلمة الملوّنة على الورقة (استدعاء / هجوم / تدمير / دائم) هي توقيت القدرة، وبعدها اللي بتعمله. «؟» فيه الشرح الكامل.';
     bar.appendChild(hint);
     bar.appendChild(button('إنهاء الدور', 'primary', function () {
       selection = null;

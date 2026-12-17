@@ -37,15 +37,20 @@ html, body {
   margin: 0;
   padding: 0;
   height: 100%;
+  max-width: 100%;
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font);
+  /* بيمنع تكبير الخطوط الأوتوماتيك في متصفحات الموبايل (Samsung Internet وغيره) */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
   display: flex;
   justify-content: center;
   overflow: hidden;
+  overflow-x: hidden;
   /* خلفية خفيفة بتدي إحساس الملعب */
   background-image:
     radial-gradient(1200px 600px at 50% -10%, rgba(88, 101, 242, 0.18), transparent 60%),
@@ -57,6 +62,8 @@ body {
 #app {
   width: 100%;
   max-width: 540px;
+  min-width: 0;
+  overflow: hidden;
   height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -125,8 +132,9 @@ body {
 .player-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 0.74rem;
+  gap: 6px;
+  font-size: 0.72rem;
+  min-width: 0;
   color: var(--muted);
 }
 
@@ -170,8 +178,8 @@ body {
   font-variant-numeric: tabular-nums;
   color: var(--ink);
   font-weight: 700;
-  font-size: 0.8rem;
-  min-width: 44px;
+  font-size: clamp(0.7rem, 3.4vw, 0.82rem);
+  min-width: 38px;
   text-align: center;
   background: var(--panel-2);
   border: 1px solid var(--card-line);
@@ -183,23 +191,25 @@ body {
   background: var(--panel-2);
   border: 1px solid var(--card-line);
   border-radius: 6px;
-  padding: 1px 6px;
-  font-size: 0.7rem;
+  padding: 1px 5px;
+  font-size: clamp(0.62rem, 3vw, 0.7rem);
   white-space: nowrap;
 }
 
 /* صفوف المخلوقات */
 .field {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  min-height: clamp(104px, 19vh, 190px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  min-height: clamp(100px, 17vh, 170px);
+  min-width: 0;
 }
 
 .slot {
   border: 1px dashed #3a3d44;
   border-radius: var(--radius);
-  min-height: clamp(104px, 19vh, 190px);
+  min-width: 0;
+  min-height: clamp(100px, 17vh, 170px);
   display: flex;
   align-items: stretch;
   justify-content: stretch;
@@ -264,7 +274,8 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  padding: 4px 3px 3px;
+  padding: 5px 4px 4px;
+  min-width: 0;
   overflow: hidden;
   cursor: pointer;
   user-select: none;
@@ -282,10 +293,11 @@ body {
   border-color: var(--spell-line);
 }
 
-.card .art { font-size: 1.5rem; line-height: 1.1; }
+.card .art { font-size: clamp(1.05rem, 5vw, 1.6rem); line-height: 1.05; }
 
 .card .cname {
-  font-size: 0.6rem;
+  font-size: clamp(0.5rem, 2.7vw, 0.62rem);
+  min-height: 2.2em;
   font-weight: 600;
   text-align: center;
   line-height: 1.15;
@@ -297,16 +309,23 @@ body {
   -webkit-box-orient: vertical;
 }
 
+/* الأرقام في آخر الورقة كصف شبكي: مستحيل يتراكبوا فوق بعض */
 .card .stats {
-  position: absolute;
-  bottom: 2px;
-  inset-inline: 3px;
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.62rem;
+  margin-top: auto;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  font-size: clamp(0.5rem, 2.6vw, 0.62rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
 }
+
+.card .stats .atk { text-align: start; }
+.card .stats .def { text-align: end; }
 
 .card .atk { color: #f0883e; }
 .card .def { color: #58a6ff; }
@@ -316,6 +335,7 @@ body {
   color: var(--gold);
   letter-spacing: -1px;
   line-height: 1;
+  padding-inline-end: 1px;
 }
 
 .card.defence {
@@ -388,25 +408,27 @@ body {
 
 .hand {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   overflow-x: auto;
-  padding: 4px 2px 8px;
+  overflow-y: hidden;
+  padding: 3px 2px 6px;
   scrollbar-width: none;
-  min-height: 122px;
-  align-items: flex-end;
+  min-height: 0;
+  align-items: stretch;
 }
 
 .hand::-webkit-scrollbar { display: none; }
 
 .hand .card {
-  flex: 0 0 82px;
-  width: 82px;
-  height: 116px;
+  flex: 1 1 52px;
+  min-width: 52px;
+  max-width: 88px;
+  height: clamp(104px, 15vh, 128px);
   padding: 5px 4px 4px;
 }
 
-.hand .card .art { font-size: 1.7rem; }
-.hand .card .cname { font-size: 0.63rem; }
+.hand .card .art { font-size: clamp(1.1rem, 5.4vw, 1.7rem); }
+.hand .card .cname { font-size: clamp(0.5rem, 2.7vw, 0.63rem); }
 .hand .card.playable { border-color: #4f7d5f; }
 .hand .card:active { transform: scale(0.97); }
 
@@ -596,9 +618,10 @@ body {
 
 /* سطر القدرة على وش الورقة */
 .card .ability-text {
-  font-size: 0.47rem;
+  font-size: clamp(0.42rem, 2.35vw, 0.52rem);
   line-height: 1.25;
-  color: #b6bdc7;
+  min-height: 2.5em;
+  color: #c3c9d2;
   text-align: center;
   margin-top: 1px;
   max-width: 100%;
@@ -608,44 +631,16 @@ body {
   -webkit-box-orient: vertical;
 }
 
-.hand .card .ability-text { font-size: 0.45rem; }
+.hand .card .ability-text { font-size: clamp(0.4rem, 2.3vw, 0.5rem); }
 
-/* شارة توقيت القدرة */
-.card .ability-chip {
-  position: absolute;
-  top: 2px;
-  inset-inline-start: 2px;
-  font-size: 0.42rem;
-  line-height: 1.4;
-  padding: 0 4px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  white-space: nowrap;
-}
+/* كلمة توقيت القدرة جوه سطر القدرة */
+.ability-label { font-weight: 700; }
 
-.ability-chip.summon {
-  background: rgba(88, 101, 242, 0.25);
-  border-color: rgba(88, 101, 242, 0.55);
-  color: #b9c0ff;
-}
-
-.ability-chip.attack {
-  background: rgba(240, 136, 62, 0.2);
-  border-color: rgba(240, 136, 62, 0.55);
-  color: #f3bb96;
-}
-
-.ability-chip.destroy {
-  background: rgba(218, 55, 60, 0.22);
-  border-color: rgba(218, 55, 60, 0.55);
-  color: #f0a3a5;
-}
-
-.ability-chip.passive {
-  background: rgba(35, 165, 90, 0.2);
-  border-color: rgba(35, 165, 90, 0.55);
-  color: #9fd6b0;
-}
+.ability-label.summon { color: #aeb6ff; }
+.ability-label.attack { color: #f3bb96; }
+.ability-label.destroy { color: #f0a3a5; }
+.ability-label.passive { color: #9fd6b0; }
+.ability-label.spell { color: #e8cd8a; }
 
 /* مخلوق عليه «درع الحجر» */
 .card.immune {
@@ -707,4 +702,19 @@ body {
   background: rgba(227, 179, 65, 0.18);
   border-color: rgba(227, 179, 65, 0.45);
   color: #e8cd8a;
+}
+
+
+/* شاشات ضيقة (٣٦٠px وأقل): حشو أقل ومساحات أضيق */
+@media (max-width: 380px) {
+  .board { padding: 3px 7px; }
+  .topbar { padding: 8px 8px 4px; gap: 6px; }
+  .brand { font-size: 0.94rem; }
+  .icon-btn { min-width: 30px; height: 30px; padding: 0 8px; font-size: 0.82rem; }
+  .handbar { padding: 4px 7px 0; }
+  .actionbar { padding: 5px 7px 8px; gap: 5px; }
+  .btn { padding: 8px 10px; font-size: 0.74rem; }
+  .midline { font-size: 0.64rem; gap: 6px; }
+  .end-btn { padding: 5px 9px; font-size: 0.68rem; }
+  .card .ability-text { font-size: 0.42rem; }
 }
