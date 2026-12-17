@@ -744,7 +744,7 @@ body {
 .toast {
   position: absolute;
   inset-inline: 0;
-  top: 58px;
+  top: 34%;
   margin-inline: auto;
   width: fit-content;
   max-width: 82%;
